@@ -1,0 +1,450 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import 'dart:io' show Directory, File, Platform, ProcessException;
+
+import 'package:path/path.dart' as p;
+
+import 'exceptions.dart';
+import 'process.dart';
+
+/// Exception thrown when a `git` command fails.
+final class GitException implements Exception {
+  final List<String> arguments;
+  final int exitCode;
+  final String stdout;
+  final String stderr;
+
+  GitException(this.arguments, this.exitCode, this.stdout, this.stderr);
+
+  @override
+  String toString() =>
+      'git ${arguments.join(' ')} failed with exit code $exitCode:\n'
+      '$stderr$stdout';
+}
+
+/// Identity and date of the commits in a scratch repository, so that equal
+/// content gives equal commit ids.
+const _commitVariables = {
+  'GIT_AUTHOR_NAME': _identity,
+  'GIT_AUTHOR_EMAIL': _email,
+  'GIT_AUTHOR_DATE': _commitDate,
+  'GIT_COMMITTER_NAME': _identity,
+  'GIT_COMMITTER_EMAIL': _email,
+  'GIT_COMMITTER_DATE': _commitDate,
+};
+
+const _identity = 'package:vendor';
+const _email = 'vendor@localhost';
+const _commitDate = '2000-01-01T00:00:00+0000';
+
+/// Variables of the user that `git fetch` does not get: those pointing at a
+/// repository other than the one in the working directory, which are set when
+/// running from a hook.
+const _repositoryVariables = {
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_COMMON_DIR',
+  'GIT_PREFIX',
+  'GIT_NAMESPACE',
+  'GIT_QUARANTINE_PATH',
+};
+
+/// Contents of the file `info/attributes` of a scratch repository.
+///
+/// The attributes in this file win over those in `.gitattributes` files, which
+/// a vendored package may have, and over those of the user. Every attribute
+/// that changes how `git` stores, writes, compares or merges a file has a
+/// value here, so that a tree is the same on all machines:
+///  * `text` is unset, `git` never converts line endings,
+///  * the others are reset: text and binary files are told apart by their
+///    contents.
+const _attributes =
+    '* -text !ident !filter !working-tree-encoding '
+    '!diff !merge !conflict-marker-size !whitespace\n';
+
+/// Runs the `git` executable.
+///
+/// Only an invocation that talks to a remote runs with the configuration of
+/// the user, so that credential helpers, SSH setups and URL rewrites apply.
+/// Every other invocation reads no configuration
+/// but that of the scratch repository, and gets no `GIT_*` variable of the
+/// user: it gives the same result for everyone.
+final class Git {
+  final Map<String, String> _local;
+  final Map<String, String> _remote;
+
+  /// Creates a runner for a user with the variables [environment].
+  ///
+  /// The file [emptyFile] is created empty, `git` reads it in place of the
+  /// configuration of the user and of the system.
+  Git(Map<String, String> environment, {required String emptyFile})
+    : _local = {
+        for (final MapEntry(:key, :value) in environment.entries)
+          if (!key.toUpperCase().startsWith('GIT_')) key: value,
+        'GIT_CONFIG_GLOBAL': p.absolute(emptyFile),
+        'GIT_CONFIG_SYSTEM': p.absolute(emptyFile),
+        ..._commitVariables,
+      },
+      _remote = {
+        for (final MapEntry(:key, :value) in environment.entries)
+          if (!_repositoryVariables.contains(key.toUpperCase())) key: value,
+      } {
+    File(emptyFile)
+      ..createSync(recursive: true)
+      ..writeAsStringSync('');
+  }
+
+  /// Runs `git` with [arguments] in [workingDirectory] and returns its
+  /// standard output.
+  ///
+  /// The repository is the folder `.git` in [workingDirectory], which is its
+  /// working tree. Both are named to `git`, which fails when the folder is
+  /// not a repository. Left to search, `git` uses a repository it finds in a
+  /// folder above instead.
+  ///
+  /// With [remote], `git` runs with the configuration of the user.
+  ///
+  /// Throws [GitException] when the exit code is not zero.
+  Future<String> run(
+    List<String> arguments, {
+    required String workingDirectory,
+    String? stdin,
+    bool remote = false,
+  }) async {
+    final result = await tryRun(
+      arguments,
+      workingDirectory: workingDirectory,
+      stdin: stdin,
+      remote: remote,
+    );
+    if (result.exitCode != 0) {
+      throw GitException(
+        arguments,
+        result.exitCode,
+        result.stdout,
+        result.stderr,
+      );
+    }
+    return result.stdout;
+  }
+
+  /// Runs `git` like [run], returning the outcome whatever the exit code.
+  Future<ProcessOutput> tryRun(
+    List<String> arguments, {
+    required String workingDirectory,
+    String? stdin,
+    bool remote = false,
+  }) async {
+    try {
+      return await runProcess(
+        'git',
+        [
+          // Paths in a scratch repository can be longer than what Windows
+          // allows by default.
+          '-c', 'core.longpaths=true',
+          // Hooks are looked for where every other invocation finds none: in
+          // the scratch repository, not where the user configured them.
+          if (remote) ...[
+            '-c',
+            'core.hooksPath=${p.absolute(workingDirectory, '.git', 'hooks')}',
+            // No file system monitor is left watching the scratch repository.
+            '-c', 'core.fsmonitor=',
+          ],
+          ...arguments,
+        ],
+        workingDirectory: workingDirectory,
+        environment: {
+          ...(remote ? _remote : _local),
+          'GIT_DIR': p.absolute(workingDirectory, '.git'),
+          'GIT_WORK_TREE': p.absolute(workingDirectory),
+        },
+        stdin: stdin,
+      );
+    } on ProcessException catch (e) {
+      throw VendorFailure(
+        ExitCode.unavailable,
+        'Unable to run git, which package:vendor requires: ${e.message}',
+      );
+    }
+  }
+}
+
+/// A path in the form `git` expects in its arguments on all platforms.
+String gitPath(String path) =>
+    Platform.isWindows ? path.replaceAll(r'\', '/') : path;
+
+/// How a file differs between two trees.
+enum FileChangeKind {
+  added,
+  modified,
+  deleted;
+
+  static FileChangeKind fromJson(String json) => values.byName(json);
+
+  String toJson() => name;
+}
+
+/// A file that differs between two trees.
+final class FileChange {
+  /// Path relative to the root of the trees, with `/` as separator.
+  final String path;
+
+  final FileChangeKind kind;
+
+  FileChange(this.path, this.kind);
+
+  factory FileChange.fromJson(Map<String, Object?> json) => FileChange(
+    json['path'] as String,
+    FileChangeKind.fromJson(json['kind'] as String),
+  );
+
+  Map<String, Object?> toJson() => {'path': path, 'kind': kind.toJson()};
+
+  @override
+  String toString() => '${kind.name} $path';
+}
+
+/// An entry of a tree.
+final class TreeEntry {
+  /// Path relative to the root of the tree, with `/` as separator.
+  final String path;
+
+  /// Mode of the entry, which tells what [id] names:
+  ///  * `100644` or `100755` -> a file,
+  ///  * `120000` -> a symbolic link, the file holds the path it points to,
+  ///  * `040000` -> a folder,
+  ///  * `160000` -> a submodule.
+  final String mode;
+
+  /// Id of the object holding the entry.
+  final String id;
+
+  TreeEntry({required this.path, required this.mode, required this.id});
+
+  bool get isFile => mode.startsWith('100');
+
+  bool get isLink => mode == '120000';
+
+  bool get isFolder => mode == '040000';
+}
+
+/// A scratch repository holding the trees of one vendored package.
+///
+/// Trees are moved between folders and the repository through the index,
+/// which every operation sets up first. The working tree of the repository is
+/// only used for merges.
+///
+/// Files are stored byte for byte, `git` converts no line endings. File modes
+/// are ignored: every file of a tree that is created here has mode `100644`.
+final class Repository {
+  final Git git;
+
+  /// Folder of the repository.
+  final String folder;
+
+  Repository._(this.git, this.folder);
+
+  /// Opens the repository in [folder], creating it when missing.
+  ///
+  /// A repository that exists is never deleted, it can hold the only copy of
+  /// a conflict in progress. When `git` does not accept it, the commands
+  /// fail.
+  ///
+  /// Lock files in the repository are deleted. A command holds the lock of
+  /// the root package while it runs, so they are what a command that was
+  /// killed left behind.
+  static Future<Repository> open(Git git, String folder) async {
+    final repository = Directory(p.join(folder, '.git'));
+    if (!File(p.join(repository.path, 'HEAD')).existsSync()) {
+      Directory(folder).createSync(recursive: true);
+      // Without the template of the installation, which can hold hooks. The
+      // ids of objects are written to patch files, so their format is named.
+      await git.run([
+        'init',
+        '--quiet',
+        '--template=',
+        '--object-format=sha1',
+      ], workingDirectory: folder);
+    }
+    for (final entity in repository.listSync(
+      recursive: true,
+      followLinks: false,
+    )) {
+      if (entity is File && entity.path.endsWith('.lock')) {
+        entity.deleteSync();
+      }
+    }
+    File(p.join(repository.path, 'info', 'attributes'))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(_attributes);
+    return Repository._(git, folder);
+  }
+
+  Future<String> _git(List<String> arguments, {String? stdin}) =>
+      git.run(arguments, workingDirectory: folder, stdin: stdin);
+
+  /// Stores the index as a tree and returns its id.
+  ///
+  /// File modes are ignored: every file of the tree has mode `100644`,
+  /// whatever the folder or the patch it comes from says. Every tree that
+  /// is created in the repository is stored here.
+  Future<String> _writeTree() async {
+    final entries = await _git(['ls-files', '--stage', '-z']);
+    // An entry is `<mode> <id> <stage>\t<path>`.
+    final executable = [
+      for (final entry in entries.split('\x00'))
+        if (entry.startsWith('100755 '))
+          '100644 ${entry.substring('100755 '.length)}\x00',
+    ];
+    if (executable.isNotEmpty) {
+      await _git([
+        'update-index',
+        '-z',
+        '--index-info',
+      ], stdin: executable.join());
+    }
+    return (await _git(['write-tree'])).trim();
+  }
+
+  /// Stores the files in [directory] as a tree and returns its id.
+  Future<String> importTree(String directory) async {
+    await _git(['read-tree', '--empty']);
+    await _git([
+      '--work-tree=${gitPath(directory)}',
+      'add',
+      '--all',
+      '--force',
+      '.',
+    ]);
+    return await _writeTree();
+  }
+
+  /// Writes the files of [tree] into [directory], which is created.
+  Future<void> exportTree(String tree, String directory) async {
+    Directory(directory).createSync(recursive: true);
+    await _git(['read-tree', tree]);
+    await _git([
+      '--work-tree=${gitPath(directory)}',
+      'checkout-index',
+      '--all',
+      '--force',
+      '--prefix=${gitPath(directory)}/',
+    ]);
+  }
+
+  /// Creates a commit of [tree] and returns its id.
+  ///
+  /// Equal arguments give the same commit id.
+  Future<String> commit(
+    String tree, {
+    List<String> parents = const [],
+    required String message,
+  }) async => (await _git([
+    'commit-tree',
+    tree,
+    for (final parent in parents) ...['-p', parent],
+  ], stdin: message)).trim();
+
+  /// Returns the id of the object [revision] names, or `null` if there is no
+  /// such object.
+  Future<String?> resolve(String revision) async {
+    final result = await git.tryRun([
+      'rev-parse',
+      '--verify',
+      '--quiet',
+      '--end-of-options',
+      revision,
+    ], workingDirectory: folder);
+    return result.exitCode == 0 ? result.stdout.trim() : null;
+  }
+
+  /// Returns the id of the tree of [commit].
+  Future<String> treeOf(String commit) async =>
+      (await _git(['rev-parse', '--verify', '$commit^{tree}'])).trim();
+
+  /// Returns the message of [commit].
+  Future<String> messageOf(String commit) =>
+      _git(['show', '--no-patch', '--format=%B', commit]);
+
+  /// Makes [ref] point to [commit].
+  Future<void> updateRef(String ref, String commit) =>
+      _git(['update-ref', '--no-deref', ref, commit]);
+
+  /// Deletes [ref], if it exists.
+  Future<void> deleteRef(String ref) => _git(['update-ref', '-d', ref]);
+
+  /// Returns the contents of the file at [path] in [tree], or `null` if there
+  /// is no such file.
+  Future<String?> readFile(String tree, String path) async {
+    final result = await git.tryRun([
+      'cat-file',
+      'blob',
+      '$tree:$path',
+    ], workingDirectory: folder);
+    return result.exitCode == 0 ? result.stdout : null;
+  }
+
+  /// Lists the entries of [tree], or returns `null` if there is no such tree.
+  ///
+  /// With [recursive] the entries of folders are listed instead of the
+  /// folders.
+  Future<List<TreeEntry>?> entries(
+    String tree, {
+    bool recursive = false,
+  }) async {
+    final result = await git.tryRun([
+      'ls-tree',
+      '-z',
+      if (recursive) '-r',
+      '--end-of-options',
+      tree,
+    ], workingDirectory: folder);
+    if (result.exitCode != 0) {
+      return null;
+    }
+    return [
+      // An entry is `<mode> <type> <id>\t<path>`.
+      for (final entry in result.stdout.split('\x00'))
+        if (entry.split('\t') case [final fields, ...final path])
+          if (fields.split(' ') case [final mode, _, final id])
+            TreeEntry(path: path.join('\t'), mode: mode, id: id),
+    ];
+  }
+
+  /// Lists the files that differ between the trees [from] and [to].
+  Future<List<FileChange>> changes(String from, String to) async {
+    final output = await _git([
+      'diff-tree',
+      '-r',
+      '-z',
+      '--name-status',
+      '--no-renames',
+      from,
+      to,
+    ]);
+    final fields = output.split('\x00');
+    return [
+      for (var i = 0; i + 1 < fields.length; i += 2)
+        FileChange(fields[i + 1], switch (fields[i]) {
+          'A' => FileChangeKind.added,
+          'D' => FileChangeKind.deleted,
+          _ => FileChangeKind.modified,
+        }),
+    ];
+  }
+}

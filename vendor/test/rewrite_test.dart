@@ -142,13 +142,10 @@ void main() {
 import ;
 import 'package:foo/foo.dart';
 ''';
-    expect(
-      rewriteDirectives(source, rewrite),
-      '''
+    expect(rewriteDirectives(source, rewrite), '''
 import ;
 import 'package:myapp/src/third_party/foo/lib/foo.dart';
-''',
-    );
+''');
   });
 
   test('new language features do not prevent rewriting', () {
@@ -166,10 +163,10 @@ E f(int x) => switch (x) { 0 => .a, _ => .b };
 
   group('prefixRewriteWithRelative', () {
     UriRewrite reverse(String file) => prefixRewriteWithRelative(
-          {'package:myapp/src/third_party/foo/lib/': 'package:foo/'},
-          rootPackage: 'myapp',
-          file: file,
-        );
+      {'package:myapp/src/third_party/foo/lib/': 'package:foo/'},
+      rootPackage: 'myapp',
+      file: file,
+    );
 
     test('package URIs', () {
       expect(
@@ -207,6 +204,56 @@ E f(int x) => switch (x) { 0 => .a, _ => .b };
         reverse('test/a_test.dart')('src/third_party/foo/lib/foo.dart'),
         isNull,
       );
+    });
+  });
+
+  group('languageVersion', () {
+    String mark(String source) =>
+        rewriteDirectives(source, rewrite, languageVersion: '3.4');
+
+    test('a file without marker gets one at the top', () {
+      expect(mark('int x = 1;\n'), '// @dart=3.4\n\nint x = 1;\n');
+      expect(
+        mark("// Copyright\n\nimport 'package:foo/foo.dart';\n"),
+        '// @dart=3.4\n\n// Copyright\n\n'
+        "import 'package:myapp/src/third_party/foo/lib/foo.dart';\n",
+      );
+      expect(mark(''), '// @dart=3.4\n\n');
+    });
+
+    test('a script tag stays on the first line', () {
+      expect(
+        mark('#!/usr/bin/env dart\nvoid main() {}\n'),
+        '#!/usr/bin/env dart\n// @dart=3.4\n\nvoid main() {}\n',
+      );
+    });
+
+    test('an existing marker is replaced', () {
+      expect(
+        mark('// Copyright\n// @dart = 2.12\nint x = 1;\n'),
+        '// Copyright\n// @dart=3.4\nint x = 1;\n',
+      );
+      expect(mark('// @dart=3.4\nint x = 1;\n'), '// @dart=3.4\nint x = 1;\n');
+    });
+
+    test('a part gets the marker of its library', () {
+      expect(
+        mark("part 'a.g.dart';\n\nint x = 1;\n"),
+        "// @dart=3.4\n\npart 'a.g.dart';\n\nint x = 1;\n",
+      );
+      expect(
+        mark("part of 'a.dart';\n\nint y = 2;\n"),
+        "// @dart=3.4\n\npart of 'a.dart';\n\nint y = 2;\n",
+      );
+      expect(
+        mark("// @dart=2.12\npart of 'a.dart';\n"),
+        "// @dart=3.4\npart of 'a.dart';\n",
+      );
+    });
+
+    test('without language version markers are left alone', () {
+      const source = '// @dart=2.12\nint x = 1;\n';
+      expect(rewriteDirectives(source, rewrite), source);
     });
   });
 }

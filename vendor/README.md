@@ -40,53 +40,96 @@ what `package:vendor` can help do: vendor a package into your project.
 In short, `package:vendor` helps to manage _vendored packages_, that is
 manage packages that are copied into your source tree.
 
-To set up vendoring create a
-`vendor.yaml` file in the project root that specifies which package should be downloaded into
-`lib/src/third_party/<name>/` for a given name, and how import/export
-declarations in Dart files should be rewritten.
+## Usage
+
+Add `package:vendor` as a dev dependency (`dart pub add dev:vendor`) and
+describe the packages to vendor in `vendor.yaml`, next to `pubspec.yaml`.
+`git` 2.32 or newer must be installed.
 
 ```yaml
 # vendor.yaml
 import_rewrites:
-  # Map of rewrites that should be applied to all Dart files in the project.
-  # Example:
-  #   import "package:<package>/..."
-  # is rewritten to:
-  #   import "package:myapp/src/third_party/<name>/lib/..."
-  # where 'myapp' is the root project name.
+  # Rewrites applied to the root package when the entry is added, and reversed
+  # when it is removed:
+  #   import 'package:<package>/...'
+  # becomes
+  #   import 'package:<root>/src/third_party/<name>/lib/...'
   <package>: <name>
 vendored_dependencies:
-  # Specification of which packages to be vendor into:
-  #   lib/src/third_party/<name>/
+  # Vendored into lib/src/third_party/<name>/
   <name>:
     package: <package>
     version: <version>
+    # Optional, defaults to PUB_HOSTED_URL or https://pub.dev
+    hosted: <url>
+    # Optional: inherit (default), upstream, or a version such as 3.5
+    language_version: inherit
     import_rewrites:
-      # Rewrites to be applied inside: lib/src/third_party/<name>/
+      # Rewrites applied inside lib/src/third_party/<name>/
       <package>: <name>
+    # Optional, glob patterns for the files to copy. Defaults to:
     include:
-    # Glob patterns for which files to include from the package.
-    # For syntax documentation see: https://pub.dev/packages/glob
-    #
-    # If not specified `include` will default to the following list:
-    - pubspec.yaml # always renamed vendored-pubspec.yaml
-    - README.md
-    - LICENSE
-    - CHANGELOG.md
-    - lib/**
-    - analysis_options.yaml
+      - pubspec.yaml # renamed to vendored-pubspec.yaml
+      - README.md
+      - LICENSE
+      - CHANGELOG.md
+      - lib/**
+      - analysis_options.yaml
 ```
 
-After creating a `vendor.yaml` file you'll need a `dev_dependency` on
-`package:vendor` (`dart pub add --dev vendor`), then running `dart run vendor`
-will print the changes to be made and apply them. Use `dart run vendor --dry-run`
-to only print the changes.
+`dart run vendor` then copies the packages, rewrites imports and records what
+it did in `vendor.lock`. Check `vendor.yaml`, `vendor.lock` and
+`lib/src/third_party/` into version control.
 
-**Warning:** changing the `version` or `include` of a vendored package deletes
-the folder and fetches it again, discarding local modifications.
+## Commands
 
-A file to track state of vendored packages is created in
-`lib/src/third_party/vendor-state.yaml`. This file should be checked into
-version control. This allows changes to `vendor.yaml` to be applied without
-removing all that has already been vendored, and allows import-rewrites to be
-both added and removed.
+| Command | Does |
+|---------|------|
+| `dart run vendor sync` | Makes the vendored folders what `vendor.yaml` asks for. This is the default command. |
+| `dart run vendor verify` | Checks that the vendored folders are what `vendor.yaml` asks for, without changing anything. For continuous integration. |
+| `dart run vendor status` | Shows what is out of date, edited, or missing a dependency. |
+
+All commands take `--json`.
+
+`sync` refuses to touch a vendored folder with changes that `vendor.lock` does
+not describe. Pass `--force` to discard them.
+
+## What vendoring does to a package
+
+A vendored folder is a function of the package, its entry in `vendor.yaml` and
+the root package:
+
+ * files matching `include` are copied, `pubspec.yaml` is renamed to
+   `vendored-pubspec.yaml`,
+ * `analysis_options.yaml` is replaced by a generated one that enables no
+   lints, with the original as a comment,
+ * URIs in `import`, `export`, `part`, `part of` and `/// @docImport` are
+   rewritten: imports of the package itself and those in `import_rewrites`,
+ * Dart files get a `// @dart=` marker, depending on `language_version`,
+ * Dart files are formatted with `dart format`.
+
+Text files are stored with LF line endings. A package with symbolic links or
+submodules among the included files is refused.
+
+### language_version
+
+ * `inherit` writes no marker: the code has the language version of the root
+   package.
+ * `X.Y`, for example `3.5`, marks every library and part with `// @dart=3.5`.
+ * `upstream` marks every library and part with the language version that the
+   vendored package has according to its own `pubspec.yaml`.
+
+The root package must allow no older Dart SDK than the vendored package
+requires, `sync` and `verify` fail otherwise.
+
+### vendor.lock
+
+`vendor.lock` holds the configuration that was applied, the repository each
+package was fetched from and the sha256 of its archive. `verify` fetches the
+same archive again when it is not cached under `.dart_tool/vendor/`, so the
+result does not depend on the machine.
+
+Only the folders named in `vendor.lock` belong to `package:vendor`. Other code
+in `lib/src/third_party/` is part of the root package: it is never overwritten,
+deleted or reformatted, and `import_rewrites` apply to its Dart files as they
+do to the other Dart files of the root package.

@@ -1,0 +1,290 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import 'dart:convert' show jsonEncode, utf8;
+import 'dart:io' show Directory, File, IOException;
+
+import 'package:path/path.dart' as p;
+import 'package:pub_semver/pub_semver.dart' show Version;
+
+import 'config.dart';
+import 'context.dart';
+import 'exceptions.dart';
+import 'git.dart';
+import 'line_endings.dart';
+import 'lock.dart';
+import 'mechanical.dart';
+import 'root_package.dart';
+import 'source/upstream.dart';
+import 'version.dart';
+
+/// A root package with its `vendor.yaml` and `vendor.lock`.
+final class Project {
+  final VendorContext ctx;
+  final RootPackage root;
+  final Git git;
+
+  /// What the vendored packages should be.
+  final VendorConfig config;
+
+  /// What the vendored packages are, updated by [saveLock].
+  VendorLock lock;
+
+  Project._(this.ctx, this.root, this.config, this.lock)
+    : git = Git(
+        ctx.environment,
+        emptyFile: ctx.resolve('.dart_tool/vendor/gitconfig'),
+      );
+
+  /// Reads `pubspec.yaml`, `vendor.yaml` and `vendor.lock` of the root
+  /// package of [ctx].
+  ///
+  /// A missing `vendor.lock` is an empty one.
+  ///
+  /// Throws [VendorFailure] if a file cannot be read or is not valid.
+  factory Project.load(VendorContext ctx) {
+    final root = RootPackage.read(ctx);
+    final configFile = File(ctx.resolve('vendor.yaml'));
+    final lockFile = File(ctx.resolve('vendor.lock'));
+    try {
+      if (!configFile.existsSync()) {
+        throw VendorFailure(
+          ExitCode.config,
+          'There is no vendor.yaml in ${ctx.root}.',
+        );
+      }
+      final config = VendorConfig.fromYaml(
+        configFile.readAsStringSync(),
+        sourceUrl: configFile.uri,
+      );
+      var lock = VendorLock(rootPackage: root.name);
+      if (lockFile.existsSync()) {
+        lock = VendorLock.fromYaml(
+          lockFile.readAsStringSync(),
+          sourceUrl: lockFile.uri,
+        );
+        if (lock.version >= Version.parse(packageVersion).nextMinor) {
+          throw VendorFailure(
+            ExitCode.data,
+            'vendor.lock was written by package:vendor ${lock.version}, '
+            'which is newer than $packageVersion. Upgrade package:vendor.',
+          );
+        }
+      }
+      return Project._(ctx, root, config, lock);
+    } on FormatException catch (e) {
+      throw VendorFailure(ExitCode.config, e.toString());
+    } on IOException catch (e) {
+      throw VendorFailure(ExitCode.ioError, 'Unable to read configuration: $e');
+    }
+  }
+
+  /// Writes [lock] to `vendor.lock` and makes it the current lock.
+  ///
+  /// The file keeps its line endings, and is left alone when it has the same
+  /// contents already.
+  void saveLock(VendorLock lock) {
+    writeTextFile(File(ctx.resolve('vendor.lock')), utf8.encode(lock.toYaml()));
+    this.lock = lock;
+  }
+
+  /// Opens the scratch repository of the vendored package [name].
+  Future<Repository> repository(String name) =>
+      Repository.open(git, ctx.cacheFolder(name));
+
+  /// Builds the tree that the folder of [name] has for [dependency], before
+  /// any patches.
+  ///
+  /// Fetches the package, unless [repository] holds it already, and runs the
+  /// mechanical step for the root package named [rootPackage]. When [pin] is
+  /// given the package must be what was pinned.
+  ///
+  /// Throws [VendorFailure] if the package cannot be fetched, differs from
+  /// [pin], or needs a newer SDK than the root package allows.
+  Future<(String tree, LockedDependency locked)> buildBase(
+    Repository repository,
+    String name,
+    VendoredDependency dependency, {
+    LockedSource? pin,
+    String? rootPackage,
+  }) {
+    final key = jsonEncode([
+      name,
+      dependency.toJson(),
+      pin?.toJson(),
+      rootPackage ?? root.name,
+    ]);
+    return _bases[key] ??= _buildBase(
+      repository,
+      name,
+      dependency,
+      pin: pin,
+      rootPackage: rootPackage ?? root.name,
+    );
+  }
+
+  /// Results of [buildBase], which is deterministic within one invocation.
+  final _bases = <String, Future<(String, LockedDependency)>>{};
+
+  Future<(String, LockedDependency)> _buildBase(
+    Repository repository,
+    String name,
+    VendoredDependency dependency, {
+    required LockedSource? pin,
+    required String rootPackage,
+  }) async {
+    final upstream = await fetchUpstream(
+      ctx,
+      repository,
+      package: dependency.package,
+      source: dependency.source,
+      pin: pin,
+    );
+    root.checkSdk(name, dependency, upstream.pubspec);
+    final tree = await ctx.withTempFolder((folder) async {
+      final source = p.join(folder, 'upstream');
+      final output = p.join(folder, 'output');
+      await repository.exportTree(upstream.tree, source);
+      await buildVendoredPackage(
+        ctx,
+        upstream: source,
+        output: output,
+        name: name,
+        dependency: dependency,
+        upstreamPubspec: upstream.pubspec,
+        links: upstream.links,
+        rootPackage: rootPackage,
+        rootLanguageVersion: root.languageVersion,
+      );
+      return await _folderTree(repository, output, name);
+    });
+    return (tree, LockedDependency.pin(dependency, upstream.source));
+  }
+
+  /// The source pin that applies to [dependency], given what is [locked].
+  ///
+  /// The pin holds as long as `vendor.yaml` names the same package and the
+  /// same source.
+  LockedSource? pinFor(
+    VendoredDependency dependency,
+    LockedDependency? locked,
+  ) {
+    if (locked == null || locked.package != dependency.package) {
+      return null;
+    }
+    return switch ((dependency.source, locked.source)) {
+      (
+        HostedSource(:final version, :final hostedUrl),
+        final LockedHostedSource pin,
+      )
+          when version == pin.version &&
+              (hostedUrl == null || hostedUrl == pin.hostedUrl) =>
+        pin,
+      _ => null,
+    };
+  }
+
+  /// Returns the tree that `vendor.lock` says the folder of [name] has.
+  ///
+  /// This is the tree recorded by the last command, as long as it was recorded
+  /// for the current entry in `vendor.lock`. Otherwise the tree is built again
+  /// from `vendor.lock`, with the formatter of the running SDK.
+  Future<String> appliedTree(Repository repository, String name) async {
+    final locked = lock.dependencies[name]!;
+    final head = await repository.resolve('HEAD');
+    if (head != null &&
+        (await repository.messageOf(head)).trim() == _describe(locked)) {
+      return await repository.treeOf(head);
+    }
+    final (tree, _) = await buildBase(
+      repository,
+      name,
+      locked.config,
+      pin: locked.source,
+      rootPackage: lock.rootPackage,
+    );
+    await recordApplied(
+      repository,
+      tree,
+      locked,
+      rootPackage: lock.rootPackage,
+    );
+    return tree;
+  }
+
+  /// Records in [repository] that [tree] is what the folder has for [locked].
+  Future<void> recordApplied(
+    Repository repository,
+    String tree,
+    LockedDependency locked, {
+    String? rootPackage,
+  }) async {
+    final commit = await repository.commit(
+      tree,
+      message: _describe(locked, rootPackage: rootPackage),
+    );
+    await repository.updateRef('HEAD', commit);
+  }
+
+  String _describe(LockedDependency locked, {String? rootPackage}) =>
+      jsonEncode({
+        'root_package': rootPackage ?? lock.rootPackage,
+        ...locked.toJson(),
+      });
+
+  /// Returns the tree of the files in the folder of [name], or `null` if the
+  /// folder does not exist.
+  ///
+  /// Throws [VendorFailure] if a file can be neither text nor binary, see
+  /// [readFile].
+  Future<String?> diskTree(Repository repository, String name) async {
+    final folder = ctx.vendoredFolder(name);
+    if (!Directory(folder).existsSync()) {
+      return null;
+    }
+    return await _folderTree(repository, folder, name);
+  }
+
+  /// Stores the files in [folder], which are or become the folder of [name],
+  /// as a tree and returns its id.
+  ///
+  /// Text files are stored as [toLf] gives them. Every tree that a folder is
+  /// compared with, or that a patch applies to, is stored by this function or
+  /// derived from such trees with patch files, which are read with [toLf].
+  Future<String> _folderTree(
+    Repository repository,
+    String folder,
+    String name,
+  ) => ctx.withTempFolder((copy) async {
+    copyFolder(folder, copy, '$thirdPartyFolder/$name');
+    return await repository.importTree(copy);
+  });
+
+  /// Replaces the folder of [name] with the files of [tree].
+  ///
+  /// A text file that is in the folder already keeps its line endings. The
+  /// files are written to a temporary folder that is then renamed into place.
+  Future<void> place(Repository repository, String name, String tree) =>
+      ctx.withTempFolder((folder) async {
+        final target = ctx.vendoredFolder(name);
+        final files = p.join(folder, 'new');
+        await repository.exportTree(tree, files);
+        Directory(p.dirname(target)).createSync(recursive: true);
+        if (exists(target)) {
+          keepLineEndings(files, target);
+          Directory(target).renameSync(p.join(folder, 'old'));
+        }
+        Directory(files).renameSync(target);
+      });
+}

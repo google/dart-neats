@@ -1,4 +1,4 @@
-// Copyright 2022 Google LLC
+// Copyright 2026 Google LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,344 +12,319 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'dart:convert' show json;
 import 'package:pub_semver/pub_semver.dart' show Version;
-import 'package:meta/meta.dart' show sealed;
-import 'package:json_annotation/json_annotation.dart';
-import 'package:checked_yaml/checked_yaml.dart';
-import 'package:yaml_edit/yaml_edit.dart' show YamlEditor, wrapAsYamlNode;
-import 'package:yaml/yaml.dart' show CollectionStyle;
-import 'package:vendor/src/version.dart' show packageVersion;
+import 'package:source_span/source_span.dart'
+    show SourceSpan, SourceSpanFormatException;
 
-part 'config.g.dart';
+import 'yaml_reader.dart';
 
-const _defaultIncludePatterns = {
+/// Files copied from a package when `include` is not given in `vendor.yaml`.
+const defaultInclude = [
   'pubspec.yaml',
   'README.md',
   'LICENSE',
   'CHANGELOG.md',
   'lib/**',
   'analysis_options.yaml',
-};
+];
 
-/// State of the `lib/src/third_party/` folder, stored in
-/// `lib/src/third_party/vendor-state.yaml`.
+/// Folder names that cannot be used for a vendored package.
+const reservedNames = {'patch'};
+
+final _namePattern = RegExp(r'^[a-z_][a-z0-9_]*$');
+
+/// Whether [name] can be the name of a package or of a vendored folder.
+bool isValidName(String name) => _namePattern.hasMatch(name);
+
+/// Checks that [name], written at [span], can be the name of a vendored
+/// folder.
 ///
-/// This maintainly contains the [VendorConfig] from last time `dart run vendor`
-/// was executed, along with the version of `package:vendor` that was used.
-/// The purpose of this information is to allow `dart run vendor` to vendor
-/// additional packages without unnecessarily stripping changes to vendored
-/// files.
-@sealed
-abstract class VendorState {
-  /// Version of the `package:vendor` that generated this file.
-  Version get version;
-
-  /// Configuration used last time `dart run vendor` completed.
-  VendorConfig get config;
-
-  static VendorState fromYaml(
-    String yaml, {
-    Uri? sourceUri,
-  }) =>
-      checkedYamlDecode(
-        yaml,
-        (m) => _VendorState.fromJson(m!),
-        sourceUrl: sourceUri,
-        allowNull: false,
-      );
-
-  /// Load [VendorState] from YAML, usually read from
-  /// `lib/src/third_party/vendor-state.yaml`.
-  static VendorState fromConfig(VendorConfig config) => _VendorState(
-        Version.parse(packageVersion),
-        config as _VendorConfig,
-      );
-
-  String toYaml();
-
-  /// Initial vendoring state for a project without a `vendor-state.yaml`.
-  static VendorState get empty => fromConfig(_VendorConfig({}, {}));
+/// Throws [FormatException] if it cannot.
+void checkVendoredName(String name, SourceSpan span) {
+  if (!isValidName(name) || reservedNames.contains(name)) {
+    throw SourceSpanFormatException(
+      '"$name" cannot be the name of a vendored package',
+      span,
+    );
+  }
 }
 
-/// Configuration of the desired state for vendored packages.
+/// Reads the name of the package of an entry from [reader].
 ///
-/// This is stored in `vendor.yaml`.
-@sealed
-abstract class VendorConfig {
-  /// A map from _package name_ to _vendored package name_, to be rewritten in
-  /// the root package.
-  ///
-  /// **Example:** The following example will rewrite `package:foo/...` into
-  /// `lib/src/third_party/bar/...`.
-  /// ```
-  /// rewrites:
-  ///   foo: bar
-  /// ```
-  Map<String, String> get rewrites;
-
-  /// A map from _vendored package name_ to [VendoredSource] which specifies
-  /// package, version and rewrites for the package to be vendored.
-  ///
-  /// A _vendored package name_ is the name of the folder in:
-  /// `lib/src/third_party/` which contains the vendored package.
-  Map<String, VendoredSource> get dependencies;
-
-  /// Load [VendorConfig] from YAML, usually stored in `vendor.yaml`.
-  static VendorConfig fromYaml(
-    String yaml, {
-    Uri? sourceUri,
-  }) =>
-      checkedYamlDecode(
-        yaml,
-        (m) => _VendorConfig.fromJson(m!),
-        sourceUrl: sourceUri,
-        allowNull: false,
-      );
-
-  @override
-  bool operator ==(Object other) {
-    if (other is! VendorConfig) {
-      return false;
-    }
-    if (rewrites.length != other.rewrites.length) {
-      return false;
-    }
-    for (final entry in rewrites.entries) {
-      if (other.rewrites[entry.key] != entry.value) {
-        return false;
-      }
-    }
-    if (dependencies.length != other.dependencies.length) {
-      return false;
-    }
-    for (final entry in dependencies.entries) {
-      if (other.dependencies[entry.key] != entry.value) {
-        return false;
-      }
-    }
-    return true;
+/// Throws [FormatException] if there is none, or if it is not a package name.
+String readPackageName(YamlReader reader) {
+  final package = reader.requiredString('package');
+  if (!isValidName(package)) {
+    throw SourceSpanFormatException(
+      '"$package" is not a package name',
+      reader.spanOf('package'),
+    );
   }
-
-  @override
-  int get hashCode => Object.hash(
-        Object.hashAllUnordered(rewrites.entries.map((e) => Object.hash(
-              e.key,
-              e.value,
-            ))),
-        Object.hashAllUnordered(dependencies.entries.map((e) => Object.hash(
-              e.key,
-              e.value,
-            ))),
-      );
+  return package;
 }
 
-/// Configuration of the contents for a vendored package.
+/// What the vendored packages should be, as written in `vendor.yaml`.
+final class VendorConfig {
+  /// Rewrites for the root package, from package name to the name of the
+  /// vendored folder that replaces it.
+  final Map<String, String> importRewrites;
+
+  /// Vendored packages by folder name in `lib/src/third_party/`.
+  final Map<String, VendoredDependency> dependencies;
+
+  VendorConfig({this.importRewrites = const {}, this.dependencies = const {}});
+
+  /// Parses the contents of a `vendor.yaml` file.
+  ///
+  /// Throws [FormatException] if [yaml] is not a valid configuration.
+  factory VendorConfig.fromYaml(String yaml, {Uri? sourceUrl}) {
+    final reader = readYamlMap(yaml, sourceUrl: sourceUrl);
+    final dependencies = <String, VendoredDependency>{};
+    final entries = reader.map('vendored_dependencies');
+    for (final name in entries?.keys ?? const <String>[]) {
+      checkVendoredName(name, entries!.spanOf(name));
+      dependencies[name] = VendoredDependency._read(entries.requiredMap(name));
+    }
+    final config = VendorConfig(
+      importRewrites: reader.stringMap('import_rewrites'),
+      dependencies: dependencies,
+    );
+    reader.done();
+
+    _checkRewrites(config.importRewrites, dependencies, reader, null);
+    for (final MapEntry(key: name, value: dependency) in dependencies.entries) {
+      _checkRewrites(
+        dependency.importRewrites,
+        dependencies,
+        entries!.requiredMap(name),
+        dependency.package,
+      );
+    }
+    return config;
+  }
+
+  Map<String, Object?> toJson() => {
+    'import_rewrites': importRewrites,
+    'vendored_dependencies': {
+      for (final MapEntry(:key, :value) in dependencies.entries)
+        key: value.toJson(),
+    },
+  };
+}
+
+/// Checks the `import_rewrites` of one scope.
 ///
-/// The [VendoredSource] object contains the information necessary to create the
-/// contents of a vendored package folder.
-@sealed
-abstract class VendoredSource {
-  /// Name of package to vendored from `pub.dev`.
-  String get package;
-
-  /// Version of [package] to be vendored from `pub.dev`.
-  Version get version;
-
-  // TODO: Add support for custom pub servers
-  // String get hostedUrl;
-
-  /// A map from _package name_ to _vendored package name_, to be rewritten in
-  /// this _vendored package_.
-  ///
-  /// **Example:** The following example will rewrite `package:foo/...` into
-  /// `lib/src/third_party/bar/...`.
-  /// ```
-  /// rewrites:
-  ///   foo: bar
-  /// ```
-  Map<String, String> get rewrites;
-
-  /// List of patterns for files/folders to include when vendoring.
-  ///
-  /// File patterns syntax hews closely to Bash glob-syntax, for details see:
-  /// https://pub.dev/packages/glob
-  ///
-  /// Filenames are relative to the root of the vendored package.
-  ///
-  /// If not specified this defaults to:
-  ///  * `pubspec.yaml`,
-  ///  * `README.md`,
-  ///  * `LICENSE`,
-  ///  * `CHANGELOG.md`,
-  ///  * `lib/**`, and,
-  ///  * `analysis_options.yaml`.
-  ///
-  /// See [_defaultIncludePatterns].
-  Set<String> get include;
-
-  @override
-  bool operator ==(Object other) {
-    if (other is! VendoredSource) {
-      return false;
+/// Two packages rewritten to the same vendored folder could not be told apart
+/// when the rewrite is reversed.
+void _checkRewrites(
+  Map<String, String> rewrites,
+  Map<String, VendoredDependency> dependencies,
+  YamlReader scope,
+  String? ownPackage,
+) {
+  final span = scope.spanOf('import_rewrites');
+  final targets = <String, String>{};
+  for (final MapEntry(key: from, value: to) in rewrites.entries) {
+    if (!isValidName(from)) {
+      throw SourceSpanFormatException('"$from" is not a package name', span);
     }
-    if (rewrites.length != other.rewrites.length) {
-      return false;
-    }
-    for (final entry in rewrites.entries) {
-      if (other.rewrites[entry.key] != entry.value) {
-        return false;
-      }
-    }
-    if (!include.containsAll(other.include) ||
-        !other.include.containsAll(include)) {
-      return false;
-    }
-    return package == other.package && version == other.version;
-  }
-
-  @override
-  int get hashCode => Object.hash(
-        package,
-        version,
-        Object.hashAllUnordered(rewrites.entries.map((e) => Object.hash(
-              e.key,
-              e.value,
-            ))),
-        Object.hashAllUnordered(include),
+    if (!dependencies.containsKey(to)) {
+      throw SourceSpanFormatException(
+        'Cannot rewrite package:$from to "$to", which is not in '
+        'vendored_dependencies',
+        span,
       );
-}
-
-@JsonSerializable(
-  anyMap: true,
-  checked: true,
-  disallowUnrecognizedKeys: true,
-  includeIfNull: false,
-)
-class _VendorState extends VendorState {
-  @override
-  @JsonKey(
-    required: true,
-    fromJson: _versionFromJson,
-    toJson: _versionToJson,
-  )
-  final Version version;
-
-  @override
-  @JsonKey(required: true)
-  final _VendorConfig config;
-
-  _VendorState(this.version, this.config);
-
-  static _VendorState fromJson(Map json) => _$VendorStateFromJson(json);
-
-  @override
-  String toYaml() {
-    // Encode / decode JSON to ensure that _VendorConfig.toJson() is called
-    final raw = json.decode(json.encode(_$VendorStateToJson(this)));
-    final e = YamlEditor('');
-    e.update([], wrapAsYamlNode(raw, collectionStyle: CollectionStyle.BLOCK));
-    return [
-      '# DO NOT EDIT: This file is generated by package:vendor version $packageVersion',
-      e.toString(),
-      '', // Always end with a newline
-    ].join('\n');
+    }
+    if (from == ownPackage) {
+      throw SourceSpanFormatException(
+        'Imports of package:$from within itself are always rewritten',
+        span,
+      );
+    }
+    final other = targets[to];
+    if (other != null) {
+      throw SourceSpanFormatException(
+        'Cannot rewrite both package:$other and package:$from to "$to"',
+        span,
+      );
+    }
+    targets[to] = from;
   }
 }
 
-@JsonSerializable(
-  anyMap: true,
-  checked: true,
-  disallowUnrecognizedKeys: true,
-  includeIfNull: false,
-)
-class _VendorConfig extends VendorConfig {
-  @override
-  @JsonKey(
-    required: false,
-    defaultValue: <String, String>{},
-    name: 'import_rewrites',
-  )
-  final Map<String, String> rewrites;
-
-  @override
-  @JsonKey(
-    required: false,
-    name: 'vendored_dependencies',
-    defaultValue: <String, _VendoredSource>{},
-    toJson: _dependenciesToJson,
-  )
-  Map<String, _VendoredSource> dependencies;
-
-  _VendorConfig(
-    Map<String, String> rewrites,
-    Map<String, _VendoredSource> dependencies,
-  )   : rewrites = Map.unmodifiable(rewrites),
-        dependencies = Map.unmodifiable(dependencies) {
-    ArgumentError.checkNotNull(rewrites, 'rewrites');
-    ArgumentError.checkNotNull(dependencies, 'dependencies');
-  }
-
-  static _VendorConfig fromJson(Map json) => _$VendorConfigFromJson(json);
-
-  Map<String, dynamic> toJson() => _$VendorConfigToJson(this);
-}
-
-Map<String, Object> _dependenciesToJson(Map<String, _VendoredSource> deps) =>
-    deps.map((name, source) => MapEntry(name, _$VendoredSourceToJson(source)));
-
-@JsonSerializable(
-  anyMap: true,
-  checked: true,
-  disallowUnrecognizedKeys: true,
-  includeIfNull: false,
-)
-class _VendoredSource extends VendoredSource {
-  @override
-  @JsonKey(required: true)
+/// A package to vendor, an entry of `vendored_dependencies` in `vendor.yaml`.
+final class VendoredDependency {
+  /// Name of the package.
   final String package;
 
-  @override
-  @JsonKey(
-    required: true,
-    fromJson: _versionFromJson,
-    toJson: _versionToJson,
-  )
-  final Version version;
+  /// Where the package is fetched from.
+  final Source source;
 
-  @override
-  @JsonKey(
-    required: false,
-    defaultValue: <String, String>{},
-    name: 'import_rewrites',
-  )
-  final Map<String, String> rewrites;
+  /// Language version of the vendored libraries.
+  final LanguageVersion languageVersion;
 
-  @override
-  @JsonKey(
-    required: false,
-    defaultValue: <String>{
-      ..._defaultIncludePatterns,
-    },
-    name: 'include',
-  )
-  final Set<String> include;
+  /// Rewrites for the vendored package, from package name to the name of the
+  /// vendored folder that replaces it.
+  final Map<String, String> importRewrites;
 
-  _VendoredSource({
+  /// Glob patterns for the files to copy, relative to the package root.
+  final List<String> include;
+
+  VendoredDependency({
     required this.package,
-    required this.version,
-    required Map<String, String> rewrites,
-    required Set<String> include,
-  })  : rewrites = Map.unmodifiable(rewrites),
-        include = Set.unmodifiable(include);
+    required this.source,
+    this.languageVersion = const InheritLanguageVersion(),
+    this.importRewrites = const {},
+    this.include = defaultInclude,
+  });
 
-  static _VendoredSource fromJson(Map json) => _$VendoredSourceFromJson(json);
+  factory VendoredDependency._read(YamlReader reader) {
+    final package = readPackageName(reader);
+    final dependency = VendoredDependency(
+      package: package,
+      source: Source._read(reader),
+      languageVersion: LanguageVersion._read(reader),
+      importRewrites: reader.stringMap('import_rewrites'),
+      include: reader.globList('include') ?? defaultInclude,
+    );
+    reader.done();
+    return dependency;
+  }
+
+  Map<String, Object?> toJson() => {
+    'package': package,
+    ...source.toJson(),
+    if (languageVersion is! InheritLanguageVersion)
+      'language_version': languageVersion.toJson(),
+    'import_rewrites': importRewrites,
+    'include': include,
+  };
 }
 
-String _versionToJson(Version v) => v.toString();
-Version _versionFromJson(Object s) {
-  if (s is String) {
-    return Version.parse(s);
+/// Where a vendored package is fetched from.
+sealed class Source {
+  const Source();
+
+  factory Source._read(YamlReader reader) {
+    final version = reader.scalarText('version');
+    if (version == null) {
+      throw SourceSpanFormatException('Missing "version"', reader.span);
+    }
+    final hosted = reader.string('hosted');
+    try {
+      return HostedSource(
+        Version.parse(version),
+        hostedUrl: hosted == null ? null : parseHostedUrl(hosted),
+      );
+    } on FormatException catch (e) {
+      throw SourceSpanFormatException(
+        e.message,
+        reader.spanOf(hosted == null ? 'version' : 'hosted'),
+      );
+    }
   }
-  throw FormatException('version must be a string');
+
+  /// The keys describing this source in an entry of `vendor.yaml`.
+  Map<String, Object?> toJson();
+}
+
+/// A version of a package in a package repository such as pub.dev.
+final class HostedSource extends Source {
+  final Version version;
+
+  /// URL of the package repository, or `null` to use `PUB_HOSTED_URL`.
+  final Uri? hostedUrl;
+
+  const HostedSource(this.version, {this.hostedUrl});
+
+  @override
+  Map<String, Object?> toJson() => {
+    'version': version.toString(),
+    if (hostedUrl != null) 'hosted': hostedUrl.toString(),
+  };
+}
+
+/// Parses the URL of a package repository.
+///
+/// Throws [FormatException] if [url] is not an `http` or `https` URL.
+Uri parseHostedUrl(String url) {
+  final uri = Uri.parse(url);
+  if (!uri.isScheme('http') && !uri.isScheme('https')) {
+    throw FormatException('"$url" must be an http:// or https:// URL');
+  }
+  return uri;
+}
+
+/// The `language_version` of an entry in `vendor.yaml`.
+///
+/// This decides which `// @dart=` marker the vendored libraries and their
+/// parts get.
+sealed class LanguageVersion {
+  const LanguageVersion();
+
+  /// Parses `inherit`, `upstream` or a version of the form `X.Y`.
+  ///
+  /// Throws [FormatException] if [value] is neither.
+  factory LanguageVersion.parse(String value) {
+    if (value == 'inherit') {
+      return const InheritLanguageVersion();
+    }
+    if (value == 'upstream') {
+      return const UpstreamLanguageVersion();
+    }
+    final match = RegExp(r'^(\d+)\.(\d+)$').firstMatch(value);
+    if (match == null) {
+      throw FormatException(
+        'language_version must be "inherit", "upstream" or of the form X.Y',
+      );
+    }
+    return ExactLanguageVersion(int.parse(match[1]!), int.parse(match[2]!));
+  }
+
+  factory LanguageVersion._read(YamlReader reader) {
+    final value = reader.scalarText('language_version');
+    if (value == null) {
+      return const InheritLanguageVersion();
+    }
+    try {
+      return LanguageVersion.parse(value);
+    } on FormatException catch (e) {
+      throw SourceSpanFormatException(
+        e.message,
+        reader.spanOf('language_version'),
+      );
+    }
+  }
+
+  String toJson();
+}
+
+/// No marker is written: the code has the language version of the root
+/// package.
+final class InheritLanguageVersion extends LanguageVersion {
+  const InheritLanguageVersion();
+
+  @override
+  String toJson() => 'inherit';
+}
+
+/// Every library and part gets a marker for the language version
+/// [major].[minor].
+final class ExactLanguageVersion extends LanguageVersion {
+  final int major;
+  final int minor;
+
+  const ExactLanguageVersion(this.major, this.minor);
+
+  @override
+  String toJson() => '$major.$minor';
+}
+
+/// Every library and part gets a marker for the language version that the
+/// vendored package has according to its own `pubspec.yaml`.
+final class UpstreamLanguageVersion extends LanguageVersion {
+  const UpstreamLanguageVersion();
+
+  @override
+  String toJson() => 'upstream';
 }

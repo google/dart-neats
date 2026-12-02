@@ -1,4 +1,4 @@
-// Copyright 2022 Google LLC
+// Copyright 2026 Google LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,13 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'package:meta/meta.dart' show sealed;
 import 'package:io/io.dart' show ExitCode;
+
 export 'package:io/io.dart' show ExitCode;
 
-/// Exception indicating the invocation of `dart run vendor` has failed.
-@sealed
-class VendorFailure implements Exception {
+/// Exception indicating that an invocation of `dart run vendor` has failed.
+///
+/// The [message] is written for the user and is printed as is.
+final class VendorFailure implements Exception {
   final String message;
   final ExitCode exitCode;
 

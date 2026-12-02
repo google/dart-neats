@@ -31,15 +31,23 @@ typedef UriRewrite = String? Function(String uri);
 ///  * `/// @docImport` directives in documentation comments.
 ///
 /// Directives are rewritten even when the rest of [source] has syntax errors.
-String rewriteDirectives(String source, UriRewrite rewrite) {
+///
+/// When [languageVersion] is given, of the form `X.Y`, the `// @dart=` marker
+/// of [source] is set to it: a marker is replaced, a file without marker gets
+/// one at the top. This goes for libraries and parts alike, a part must have
+/// the marker of its library.
+String rewriteDirectives(
+  String source,
+  UriRewrite rewrite, {
+  String? languageVersion,
+}) {
   final unit = parseString(content: source, throwIfDiagnostics: false).unit;
   final visitor = _DirectiveVisitor();
   unit.accept(visitor);
 
-  final literals = visitor.uris..sort((a, b) => a.offset.compareTo(b.offset));
-  final result = StringBuffer();
-  var offset = 0;
-  for (final literal in literals) {
+  // Replacements as (offset, end, text), applied in source order.
+  final edits = <(int, int, String)>[];
+  for (final literal in visitor.uris) {
     final uri = literal.stringValue;
     if (literal.isSynthetic || uri == null) {
       continue;
@@ -49,11 +57,34 @@ String rewriteDirectives(String source, UriRewrite rewrite) {
       continue;
     }
     // Keep double quotes when the literal has them, otherwise use single.
-    final quote =
-        (literal is SingleStringLiteral && !literal.isSingleQuoted) ? '"' : "'";
-    result.write(source.substring(offset, literal.offset));
-    result.write('$quote$replacement$quote');
-    offset = literal.end;
+    final quote = (literal is SingleStringLiteral && !literal.isSingleQuoted)
+        ? '"'
+        : "'";
+    edits.add((literal.offset, literal.end, '$quote$replacement$quote'));
+  }
+  if (languageVersion != null) {
+    final marker = unit.languageVersionToken;
+    if (marker != null) {
+      edits.add((marker.offset, marker.end, '// @dart=$languageVersion'));
+    } else {
+      final offset = unit.scriptTag?.end ?? 0;
+      edits.add((
+        offset,
+        offset,
+        offset == 0
+            ? '// @dart=$languageVersion\n\n'
+            : '\n// @dart=$languageVersion\n',
+      ));
+    }
+  }
+  edits.sort((a, b) => a.$1.compareTo(b.$1));
+
+  final result = StringBuffer();
+  var offset = 0;
+  for (final (start, end, text) in edits) {
+    result.write(source.substring(offset, start));
+    result.write(text);
+    offset = end;
   }
   result.write(source.substring(offset));
   return result.toString();
@@ -65,13 +96,13 @@ String rewriteDirectives(String source, UriRewrite rewrite) {
 /// value. Keys and values usually end in a slash, for example
 /// `package:foo/` -> `package:myapp/src/third_party/foo/lib/`.
 UriRewrite prefixRewrite(Map<String, String> prefixes) => (uri) {
-      for (final MapEntry(key: from, value: to) in prefixes.entries) {
-        if (uri.startsWith(from) && uri.length > from.length) {
-          return to + uri.substring(from.length);
-        }
-      }
-      return null;
-    };
+  for (final MapEntry(key: from, value: to) in prefixes.entries) {
+    if (uri.startsWith(from) && uri.length > from.length) {
+      return to + uri.substring(from.length);
+    }
+  }
+  return null;
+};
 
 /// Creates a [UriRewrite] like [prefixRewrite] that also matches relative
 /// URIs.

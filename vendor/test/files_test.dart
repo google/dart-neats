@@ -54,17 +54,14 @@ void main() {
       'tool/gen.dart',
     ]);
 
-    expect(
-      listDartFiles(d.path('pkg'), exclude: {'lib/src/third_party/foo'}),
-      [
-        'build.dart',
-        'integration_test/a_test.dart',
-        'lib/pkg.dart',
-        'lib/src/a.dart',
-        'lib/src/third_party/copied/copied.dart',
-        'tool/gen.dart',
-      ],
-    );
+    expect(listDartFiles(d.path('pkg'), exclude: {'lib/src/third_party/foo'}), [
+      'build.dart',
+      'integration_test/a_test.dart',
+      'lib/pkg.dart',
+      'lib/src/a.dart',
+      'lib/src/third_party/copied/copied.dart',
+      'tool/gen.dart',
+    ]);
 
     expect(listDartFiles(d.path('pkg/lib/src/third_party/foo')), [
       'lib/foo.dart',
