@@ -17,6 +17,7 @@ import 'dart:io' show Directory, Link;
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/exceptions.dart';
+import 'package:vendor/src/lock.dart';
 import 'package:vendor/src/result.dart';
 
 import '../test_git_repository.dart';
@@ -65,19 +66,16 @@ vendored_dependencies:
   test('vendors a package from a git repository', () async {
     expect((await sync()).packages.single, isA<PackageAdded>());
 
+    final source =
+        VendorLock.fromYaml(
+              project.read('vendor.lock'),
+            ).dependencies['foo']!.source
+            as LockedGitSource;
+    expect(
+      (source.url, source.ref, source.path, source.commit),
+      (upstream.path, 'main', 'pkgs/foo', first),
+    );
     await d.dir('app', [
-      d.file(
-        'vendor.lock',
-        contains('''
-  foo:
-    package: foo
-    git:
-      url: ${upstream.path}
-      ref: main
-      path: pkgs/foo
-      commit: $first
-'''),
-      ),
       d.dir('lib/src/third_party/foo', [
         d.file('vendored-pubspec.yaml', contains('name: foo')),
         d.file('LICENSE', 'license\n'),

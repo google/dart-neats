@@ -14,6 +14,7 @@
 
 import 'dart:io' show Directory, File, Platform, Process;
 
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/git.dart';
@@ -122,9 +123,10 @@ void main() {
     ]).validate();
     expect(await repository.importTree(d.path('out')), tree);
     // The working tree of the repository is not involved.
-    expect(Directory(d.path('repo')).listSync().map((e) => e.path), [
-      d.path('repo/.git'),
-    ]);
+    expect(
+      Directory(d.path('repo')).listSync().map((e) => p.basename(e.path)),
+      ['.git'],
+    );
   });
 
   test('files are stored byte for byte', () async {
@@ -325,7 +327,7 @@ void main() {
 [gpg]
   program = /does/not/exist
 [core]
-  hooksPath = ${d.path('home/hooks')}
+  hooksPath = ${gitPath(d.path('home/hooks'))}
   autocrlf = true
   splitIndex = true
 [init]

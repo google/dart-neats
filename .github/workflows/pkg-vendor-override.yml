@@ -1,4 +1,5 @@
-# Based on tool/update-github-config.sh, with a matrix over operating systems.
+# Based on tool/update-github-config.sh, with a matrix over operating systems,
+# a check of the example and of the code samples in the markdown files.
 name: vendor
 on:
   push:
@@ -53,3 +54,16 @@ jobs:
       if: always() && steps.install.outcome == 'success'
     - name: Run tests
       run: dart test
+    - name: Verify the example against pub.dev
+      run: dart run vendor verify
+      working-directory: vendor/example/
+    - name: Analyze the example
+      run: dart analyze --fatal-infos
+      working-directory: vendor/example/
+  examples:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b
+    - name: Check the code samples in the markdown files
+      run: dart run snippets@ validate

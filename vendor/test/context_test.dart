@@ -14,6 +14,7 @@
 
 import 'dart:io' show Directory, File;
 
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 
@@ -29,10 +30,17 @@ void main() {
 
   test('paths are resolved against the root package', () {
     final ctx = project.context;
-    expect(ctx.root, d.path('app'));
-    expect(ctx.resolve('lib/a.dart'), d.path('app/lib/a.dart'));
-    expect(ctx.vendoredFolder('foo'), d.path('app/lib/src/third_party/foo'));
-    expect(ctx.cacheFolder('foo'), d.path('app/.dart_tool/vendor/cache/foo'));
+    final app = p.join(d.sandbox, 'app');
+    expect(ctx.root, app);
+    expect(ctx.resolve('lib/a.dart'), p.join(app, 'lib', 'a.dart'));
+    expect(
+      ctx.vendoredFolder('foo'),
+      p.join(app, 'lib', 'src', 'third_party', 'foo'),
+    );
+    expect(
+      ctx.cacheFolder('foo'),
+      p.join(app, '.dart_tool', 'vendor', 'cache', 'foo'),
+    );
   });
 
   test('withTempFolder() deletes the folder afterwards', () async {
@@ -40,8 +48,9 @@ void main() {
     final result = await project.context.withTempFolder((f) async {
       folder = f;
       expect(Directory(f).existsSync(), isTrue);
-      expect(f, startsWith(d.path('app/.dart_tool/vendor/git.tmp.')));
-      File('$f/file.txt').writeAsStringSync('x');
+      expect(p.dirname(f), p.join(d.sandbox, 'app', '.dart_tool', 'vendor'));
+      expect(p.basename(f), startsWith('git.tmp.'));
+      File(p.join(f, 'file.txt')).writeAsStringSync('x');
       return 42;
     });
     expect(result, 42);

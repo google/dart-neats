@@ -1,5 +1,5 @@
 name: vendor
-version: 1.0.0-wip
+version: 1.0.0
 description: >-
   Utility for vendoring packages into a project, rewriting import/export
   statements and maintaining patches for the vendored code.

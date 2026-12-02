@@ -77,10 +77,10 @@ Future<Result> continueOperation(VendorContext ctx) async {
     operation.remaining,
     old: applied == null ? null : await project.readStack(repository, applied),
   );
-  Operation.clear(ctx);
-
+  // The operation is forgotten once its result is in place: a conflict in a
+  // later patch replaces it, a failure leaves it to be continued again.
   if (operation.command == 'push') {
-    return await finishPatches(
+    final result = await finishPatches(
       project,
       repository,
       name,
@@ -88,6 +88,10 @@ Future<Result> continueOperation(VendorContext ctx) async {
       locked,
       disk: disk,
     );
+    if (result.conflict == null) {
+      Operation.clear(ctx);
+    }
+    return result;
   }
   switch (outcome) {
     case StackConflict(:final slug, :final files):
@@ -105,6 +109,7 @@ Future<Result> continueOperation(VendorContext ctx) async {
       );
     case StackBuilt(:final stack):
       await project.finishStack(repository, name, stack, locked, disk: disk);
+      Operation.clear(ctx);
       final result = await sync(ctx);
       return SyncResult(
         packages: [

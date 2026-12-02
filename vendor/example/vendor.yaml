@@ -1,12 +1,17 @@
+# Rewrites applied to the Dart files of this package when an entry is added,
+# and reversed when it is removed:
+#   import 'package:http_methods/...'
+# becomes
+#   import 'package:example/src/third_party/http_methods/lib/...'
 import_rewrites:
   http_methods: http_methods
+
 vendored_dependencies:
+  # Vendored into lib/src/third_party/http_methods/
   http_methods:
     package: http_methods
-    version: 1.1.0
-    include:
-    - pubspec.yaml
-    - README.md
-    - LICENSE
-    - CHANGELOG.md
-    - lib/**
+    version: 1.1.1
+    # Applied to the vendored folder in this order, the files are
+    # lib/src/third_party/patch/http_methods-<slug>.patch
+    patches:
+      - trim-whitespace

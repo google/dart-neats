@@ -13,4 +13,4 @@
 // limitations under the License.
 
 /// Version of `package:vendor`, kept equal to the version in `pubspec.yaml`.
-const packageVersion = '1.0.0-wip';
+const packageVersion = '1.0.0';

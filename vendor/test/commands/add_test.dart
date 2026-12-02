@@ -14,6 +14,7 @@
 
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
+import 'package:vendor/src/config.dart';
 import 'package:vendor/src/pub.dart';
 import 'package:vendor/src/result.dart';
 
@@ -575,16 +576,14 @@ void main() => print(foo() + bar());
       'path': 'pkgs/gitpkg',
       'commit': commit,
     });
+    final source =
+        VendorConfig.fromYaml(
+              project.read('vendor.yaml'),
+            ).dependencies['gitpkg']!.source
+            as GitSource;
     expect(
-      project.read('vendor.yaml'),
-      contains('''
-  gitpkg:
-    package: gitpkg
-    git:
-      url: ${upstream.path}
-      ref: main
-      path: pkgs/gitpkg
-'''),
+      (source.url, source.ref, source.path),
+      (upstream.path, 'main', 'pkgs/gitpkg'),
     );
     await d
         .file('app/lib/src/third_party/gitpkg/lib/gitpkg.dart', anything)

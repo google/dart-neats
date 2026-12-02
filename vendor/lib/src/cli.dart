@@ -57,6 +57,10 @@ Future<int> runVendor(
   } on VendorFailure catch (e) {
     err.writeln(e.message);
     return e.exitCode.code;
+  } on io.FileSystemException catch (e) {
+    // For example a vendored folder that another program keeps open.
+    err.writeln(e);
+    return ExitCode.ioError.code;
   }
 }
 
