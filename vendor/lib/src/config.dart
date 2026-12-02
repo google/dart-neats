@@ -207,13 +207,32 @@ sealed class Source {
 
   factory Source._read(YamlReader reader) {
     final version = reader.scalarText('version');
-    if (version == null) {
-      throw SourceSpanFormatException('Missing "version"', reader.span);
-    }
     final hosted = reader.string('hosted');
+    final git = reader.map('git');
+    if ((version == null) == (git == null)) {
+      throw SourceSpanFormatException(
+        'Exactly one of "version" and "git" must be given',
+        reader.span,
+      );
+    }
+    if (git != null) {
+      if (hosted != null) {
+        throw SourceSpanFormatException(
+          '"hosted" cannot be combined with "git"',
+          reader.spanOf('hosted'),
+        );
+      }
+      final source = GitSource(
+        git.requiredString('url'),
+        ref: git.string('ref'),
+        path: git.string('path') ?? '.',
+      );
+      git.done();
+      return source;
+    }
     try {
       return HostedSource(
-        Version.parse(version),
+        Version.parse(version!),
         hostedUrl: hosted == null ? null : parseHostedUrl(hosted),
       );
     } on FormatException catch (e) {
@@ -241,6 +260,27 @@ final class HostedSource extends Source {
   Map<String, Object?> toJson() => {
     'version': version.toString(),
     if (hostedUrl != null) 'hosted': hostedUrl.toString(),
+  };
+}
+
+/// A package in a git repository.
+final class GitSource extends Source {
+  /// URL of the repository, anything that `git fetch` accepts.
+  ///
+  /// A relative path is relative to the root package.
+  final String url;
+
+  /// Branch, tag or commit to vendor, or `null` for the default branch.
+  final String? ref;
+
+  /// Folder of the package in the repository, with `/` as separator.
+  final String path;
+
+  const GitSource(this.url, {this.ref, this.path = '.'});
+
+  @override
+  Map<String, Object?> toJson() => {
+    'git': {'url': url, 'ref': ?ref, 'path': path},
   };
 }
 

@@ -59,9 +59,17 @@ vendored_dependencies:
   # Vendored into lib/src/third_party/<name>/
   <name>:
     package: <package>
+    # Either a version from a package repository:
     version: <version>
     # Optional, defaults to PUB_HOSTED_URL or https://pub.dev
     hosted: <url>
+    # Or a git repository:
+    git:
+      url: <url or path>
+      # Optional branch, tag or commit, defaults to the default branch
+      ref: <ref>
+      # Optional folder of the package in the repository, defaults to .
+      path: <path>
     # Optional: inherit (default), upstream, or a version such as 3.5
     language_version: inherit
     import_rewrites:
@@ -108,8 +116,12 @@ the root package:
  * Dart files get a `// @dart=` marker, depending on `language_version`,
  * Dart files are formatted with `dart format`.
 
-Text files are stored with LF line endings. A package with symbolic links or
-submodules among the included files is refused.
+Text files are stored with LF line endings.
+
+In a package from a git repository, a symbolic link to a file of the
+repository is vendored as that file, the way `dart pub publish` does. Other
+symbolic links and submodules cannot be vendored, `sync` fails when `include`
+matches one.
 
 ### language_version
 
@@ -124,10 +136,14 @@ requires, `sync` and `verify` fail otherwise.
 
 ### vendor.lock
 
-`vendor.lock` holds the configuration that was applied, the repository each
-package was fetched from and the sha256 of its archive. `verify` fetches the
-same archive again when it is not cached under `.dart_tool/vendor/`, so the
-result does not depend on the machine.
+`vendor.lock` holds the configuration that was applied and pins every source:
+the sha256 of the archive of a hosted package, the commit of a git repository.
+`verify` fetches the same source again when it is not cached under
+`.dart_tool/vendor/`, so the result does not depend on the machine.
+
+A git `ref` that names a branch stays at the pinned commit until the entry in
+`vendor.yaml` changes. `git fetch` runs with your git configuration, so
+credential helpers and SSH keys work for private repositories.
 
 Only the folders named in `vendor.lock` belong to `package:vendor`. Other code
 in `lib/src/third_party/` is part of the root package: it is never overwritten,

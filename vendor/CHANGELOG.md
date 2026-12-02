@@ -31,9 +31,12 @@ run `dart run vendor`.
  * `sync` and `verify` fail when a vendored package requires a newer Dart SDK
    than the root package allows.
  * `hosted` in `vendor.yaml` names the package repository of an entry.
+ * `git` in `vendor.yaml` vendors a package from a git repository, with `url`,
+   `ref` and `path`. The commit is pinned in `vendor.lock`. A symbolic link to
+   a file of the repository is vendored as that file.
  * Archives are extracted with `dart pub unpack`.
- * `git` 2.32 or newer is required. It does not read the git configuration of
-   the user.
+ * `git` 2.32 or newer is required. Only `git fetch` reads the git
+   configuration of the user.
  * Import rewrites of the root package are applied to every Dart file in it,
    not only to `lib/`, `test/`, `bin/` and `benchmark/`. Nested packages and
    folders of vendored packages are skipped.

@@ -1,0 +1,315 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import 'dart:io' show Directory, File, Platform, Process;
+
+import 'package:test/test.dart';
+import 'package:test_descriptor/test_descriptor.dart' as d;
+import 'package:vendor/src/config.dart';
+import 'package:vendor/src/exceptions.dart';
+import 'package:vendor/src/git.dart';
+import 'package:vendor/src/source/git.dart';
+
+import '../test_git_repository.dart';
+import '../test_project.dart';
+
+void main() {
+  late TestProject project;
+  late Repository repository;
+  late TestGitRepository upstream;
+  late String first;
+  late String second;
+  late String feature;
+
+  setUp(() async {
+    project = await TestProject.start();
+    await d.dir('app').create();
+    repository = await Repository.open(
+      Git(Platform.environment, emptyFile: d.path('gitconfig')),
+      d.path('scratch'),
+    );
+    upstream = await TestGitRepository.create('upstream');
+    first = await upstream.commit([d.file('a.txt', '1\n')], message: 'first');
+    await upstream.run(['tag', 'v1']);
+    await upstream.run(['checkout', '--quiet', '-b', 'feature']);
+    feature = await upstream.commit([
+      d.file('a.txt', 'feature\n'),
+    ], message: 'feature');
+    await upstream.run(['checkout', '--quiet', 'main']);
+    second = await upstream.commit([d.file('a.txt', '2\n')], message: 'second');
+  });
+
+  test('fetches with the configuration of the user, not their hooks', () async {
+    // A hook that fails every change to a ref.
+    final hook = File(d.path('hooks/reference-transaction'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('#!/bin/sh\ntouch "\$(dirname "\$0")/ran"\nexit 1\n');
+    if (!Platform.isWindows) {
+      Process.runSync('chmod', ['+x', hook.path]);
+    }
+    await d.file('gitconfig-user', '''
+[core]
+  hooksPath = ${gitPath(d.path('hooks'))}
+[url "${gitPath(upstream.path)}"]
+  insteadOf = https://example.invalid/upstream
+''').create();
+    const source = GitSource('https://example.invalid/upstream');
+    final configured = await Repository.open(
+      Git({
+        ...Platform.environment,
+        'GIT_CONFIG_GLOBAL': d.path('gitconfig-user'),
+      }, emptyFile: d.path('gitconfig')),
+      d.path('scratch'),
+    );
+    expect(await fetchGitCommit(project.context, configured, source), second);
+    await d.nothing('hooks/ran').validate();
+  });
+
+  Future<String> fetch({String? ref, String? commit, String? url}) =>
+      fetchGitCommit(
+        project.context,
+        repository,
+        GitSource(url ?? upstream.path, ref: ref),
+        commit: commit,
+      );
+
+  Matcher failsWith(String message) => throwsA(
+    isA<VendorFailure>().having((e) => e.message, 'message', contains(message)),
+  );
+
+  test('fetches the default branch, a branch, a tag and a commit', () async {
+    expect(await fetch(), second);
+    expect(await fetch(ref: 'main'), second);
+    expect(await fetch(ref: 'feature'), feature);
+    expect(await fetch(ref: 'refs/heads/feature'), feature);
+    expect(await fetch(ref: 'v1'), first);
+    expect(await fetch(ref: first), first);
+    expect(await fetch(ref: feature.substring(0, 10)), feature);
+    for (final commit in [first, second, feature]) {
+      expect(await repository.readFile(commit, 'a.txt'), isNotNull);
+    }
+  });
+
+  test('an annotated tag gives the commit it points to', () async {
+    await upstream.run(['tag', '--annotate', 'v2', '--message', 'Version 2']);
+    expect(await fetch(ref: 'v2'), second);
+  });
+
+  test('a pinned commit is not fetched again', () async {
+    expect(await fetch(ref: 'main'), second);
+    Directory(upstream.path).deleteSync(recursive: true);
+    expect(await fetch(ref: 'main', commit: second), second);
+    expect(fetch(ref: 'main'), failsWith('Unable to fetch main from'));
+  });
+
+  test('a pinned commit is fetched after the branch has moved', () async {
+    final third = await upstream.commit([d.file('a.txt', '3\n')]);
+    expect(await fetch(ref: 'main', commit: second), second);
+    expect(await repository.resolve('$third^{commit}'), third);
+    // The pin wins over what the ref names now.
+    expect(await fetch(ref: 'main', commit: first), first);
+  });
+
+  test('fails when the pinned commit is gone', () async {
+    expect(
+      fetch(ref: 'main', commit: '1' * 40),
+      failsWith('Unable to fetch commit ${'1' * 40}, which vendor.lock pins'),
+    );
+  });
+
+  test('fails for a ref or repository that does not exist', () async {
+    expect(fetch(ref: 'missing'), failsWith('Unable to fetch missing from'));
+    expect(fetch(ref: 'abcdef1234'), failsWith('Unable to fetch abcdef1234'));
+    expect(
+      fetch(url: d.path('nowhere')),
+      failsWith('Unable to fetch HEAD from ${d.path('nowhere')}'),
+    );
+  });
+
+  test('a relative path is relative to the root package', () async {
+    expect(await fetch(url: '../upstream'), second);
+  });
+
+  group('readPackage()', () {
+    late String commit;
+
+    /// Commits a package in `pkgs/foo` with [links], which maps the path of
+    /// a link in the package to the path it points to.
+    Future<void> commitLinks(Map<String, String> links) async {
+      await upstream.commit([
+        d.file('LICENSE', 'license\n'),
+        d.dir('shared', [d.file('s.txt', 'shared\n')]),
+        d.dir('pkgs/foo', [
+          d.file('pubspec.yaml', 'name: foo\n'),
+          d.dir('lib', [
+            d.file('foo.dart', '// foo\n'),
+            d.dir('src', [d.file('a.dart', '// a\n')]),
+          ]),
+        ]),
+      ]);
+      for (final MapEntry(key: path, value: target) in links.entries) {
+        await upstream.stageLink('pkgs/foo/$path', target);
+      }
+      commit = await upstream.commitStaged();
+      await fetch(ref: 'main');
+    }
+
+    /// Reads the package and returns the contents of its files by path, and
+    /// what is left of its links.
+    Future<(Map<String, String>, Map<String, String>)> read({
+      String path = 'pkgs/foo',
+    }) async {
+      final (tree, links) = (await readPackage(
+        repository,
+        commit: commit,
+        path: path,
+      ))!;
+      return (
+        {
+          for (final entry in (await repository.entries(
+            tree,
+            recursive: true,
+          ))!)
+            if (entry.isFile) entry.path: await repository.readBlob(entry.id),
+        },
+        links,
+      );
+    }
+
+    test('a link to a file becomes the file', () async {
+      await commitLinks({
+        'LICENSE': '../../LICENSE',
+        'lib/alias.dart': 'src/a.dart',
+        'lib/dot.dart': './src/a.dart',
+        'lib/dots.dart': './/src/./a.dart',
+        'lib/up.dart': '../lib/src/../foo.dart',
+        'lib/chain.dart': 'alias.dart',
+        'lib/shared': '../../../shared',
+        'lib/through.txt': 'shared/s.txt',
+        // The folder above what `shared` points to, not `lib`.
+        'lib/physical.txt': 'shared/../LICENSE',
+        // Windows has no such paths, git refuses them there.
+        if (!Platform.isWindows) 'lib/line\nbreak.dart': 'foo.dart',
+      });
+
+      final (files, links) = await read();
+      expect(files, {
+        'pubspec.yaml': 'name: foo\n',
+        'LICENSE': 'license\n',
+        'lib/foo.dart': '// foo\n',
+        'lib/src/a.dart': '// a\n',
+        'lib/alias.dart': '// a\n',
+        'lib/dot.dart': '// a\n',
+        'lib/dots.dart': '// a\n',
+        'lib/up.dart': '// foo\n',
+        'lib/chain.dart': '// a\n',
+        'lib/through.txt': 'shared\n',
+        'lib/physical.txt': 'license\n',
+        if (!Platform.isWindows) 'lib/line\nbreak.dart': '// foo\n',
+      });
+      expect(links, {'lib/shared': 'symbolic link to a folder'});
+    });
+
+    test('other links are left, with what they are', () async {
+      await commitLinks({
+        'lib/folder': 'src',
+        'lib/here': '.',
+        'lib/root': '../../..',
+        'lib/outside.dart': '../../../../elsewhere.dart',
+        'lib/absolute.dart': '/etc/hosts',
+        'lib/gone.dart': 'missing.dart',
+        'lib/under_file.dart': 'foo.dart/x.dart',
+        'lib/file_as_folder.dart': 'foo.dart/',
+        'lib/self.dart': 'self.dart',
+        'lib/loop1.dart': 'loop2.dart',
+        'lib/loop2.dart': 'loop1.dart',
+        'lib/empty': '',
+        'lib/through_empty.dart': 'empty/foo.dart',
+        'lib/replacement.dart': 'src/\u{FFFD}.dart',
+        'lib/\u{FFFD}.dart': 'foo.dart',
+        'lib/in_sub.dart': 'sub/a.dart',
+      });
+      await upstream.run([
+        'update-index',
+        '--add',
+        '--cacheinfo',
+        '160000,$first,pkgs/foo/lib/sub',
+      ]);
+      commit = await upstream.commitStaged();
+      await fetch(ref: 'main');
+
+      const folder = 'symbolic link to a folder';
+      const outside = 'symbolic link to a path outside the repository';
+      const missing = 'symbolic link to a path that is not in the repository';
+      const tooMany = 'symbolic link through more than 40 links';
+      final (files, links) = await read();
+      expect(files.keys, ['lib/foo.dart', 'lib/src/a.dart', 'pubspec.yaml']);
+      expect(links, {
+        'lib/folder': folder,
+        'lib/here': folder,
+        'lib/root': folder,
+        'lib/outside.dart': outside,
+        'lib/absolute.dart': outside,
+        'lib/gone.dart': missing,
+        'lib/under_file.dart': missing,
+        'lib/file_as_folder.dart': missing,
+        'lib/self.dart': tooMany,
+        'lib/loop1.dart': tooMany,
+        'lib/loop2.dart': tooMany,
+        'lib/empty': missing,
+        'lib/through_empty.dart': missing,
+        'lib/replacement.dart':
+            'symbolic link to a path that is not UTF-8 or has U+FFFD',
+        'lib/\u{FFFD}.dart':
+            'symbolic link with a path that is not UTF-8 or has U+FFFD',
+        'lib/in_sub.dart': missing,
+        'lib/sub': 'submodule',
+      });
+    });
+
+    test('follows as many links as a file system does', () async {
+      await commitLinks({
+        'lib/1.dart': 'foo.dart',
+        for (var i = 2; i <= 41; i++) 'lib/$i.dart': '${i - 1}.dart',
+      });
+      final (files, links) = await read();
+      expect(files['lib/40.dart'], '// foo\n');
+      expect(links, {
+        'lib/41.dart': 'symbolic link through more than 40 links',
+      });
+    });
+
+    test('the folder of the package is a folder of the commit', () async {
+      await commitLinks({'link': 'lib'});
+      for (final path in ['pkgs/foo', 'pkgs/foo/', './pkgs/foo']) {
+        expect((await read(path: path)).$1, contains('lib/foo.dart'));
+      }
+      expect((await read(path: '.')).$1, contains('pkgs/foo/lib/foo.dart'));
+
+      for (final path in [
+        'pkgs/missing',
+        'pkgs/foo/pubspec.yaml',
+        'pkgs/foo/link',
+        '../pkgs/foo',
+        '/pkgs/foo',
+      ]) {
+        expect(
+          await readPackage(repository, commit: commit, path: path),
+          isNull,
+          reason: path,
+        );
+      }
+    });
+  });
+}

@@ -191,6 +191,12 @@ final class Project {
           when version == pin.version &&
               (hostedUrl == null || hostedUrl == pin.hostedUrl) =>
         pin,
+      (
+        GitSource(:final url, :final ref, :final path),
+        final LockedGitSource pin,
+      )
+          when url == pin.url && ref == pin.ref && path == pin.path =>
+        pin,
       _ => null,
     };
   }

@@ -23,6 +23,7 @@ import 'package:vendor/src/git.dart';
 import 'package:vendor/src/lock.dart';
 import 'package:vendor/src/source/upstream.dart';
 
+import '../test_git_repository.dart';
 import '../test_project.dart';
 
 void main() {
@@ -216,5 +217,111 @@ void main() {
     );
     final upstream = await fetch('4.0.0');
     expect(upstream.pubspec.environment, isEmpty);
+  });
+
+  group('git', () {
+    late TestGitRepository upstream;
+    late String commit;
+
+    setUp(() async {
+      upstream = await TestGitRepository.create('upstream');
+      commit = await upstream.commit([
+        d.file('README.md', '# Repository\n'),
+        d.dir('pkgs/foo', [
+          d.file('pubspec.yaml', 'name: foo\nversion: 0.1.0\n'),
+          d.dir('lib', [d.file('foo.dart', '// git\n')]),
+        ]),
+        d.dir('pkgs/bar', [d.file('pubspec.yaml', 'name: bar\n')]),
+      ]);
+    });
+
+    Future<Upstream> fetchGit({String path = 'pkgs/foo', LockedSource? pin}) =>
+        fetchUpstream(
+          project.context,
+          repository,
+          package: 'foo',
+          source: GitSource(upstream.path, ref: 'main', path: path),
+          pin: pin,
+        );
+
+    test('fetches and pins a package in a folder of a repository', () async {
+      final fetched = await fetchGit();
+      final source = fetched.source as LockedGitSource;
+      expect(
+        (source.url, source.ref, source.path, source.commit),
+        (upstream.path, 'main', 'pkgs/foo', commit),
+      );
+      expect(fetched.pubspec.name, 'foo');
+      expect(
+        await repository.readFile(fetched.tree, 'lib/foo.dart'),
+        '// git\n',
+      );
+      expect(await repository.readFile(fetched.tree, 'README.md'), isNull);
+    });
+
+    test('the pin holds when the branch moves', () async {
+      final fetched = await fetchGit();
+      await upstream.commit([
+        d.dir('pkgs/foo/lib', [d.file('foo.dart', '// moved\n')]),
+      ]);
+
+      final pinned = await fetchGit(pin: fetched.source);
+      expect(pinned.tree, fetched.tree);
+      expect((pinned.source as LockedGitSource).commit, commit);
+
+      final unpinned = await fetchGit();
+      expect(unpinned.tree, isNot(fetched.tree));
+      expect(
+        await repository.readFile(unpinned.tree, 'lib/foo.dart'),
+        '// moved\n',
+      );
+    });
+
+    test('follows a symbolic link to the pubspec.yaml', () async {
+      await upstream.run(['rm', '--quiet', 'pkgs/bar/pubspec.yaml']);
+      await upstream.stageLink('pkgs/bar/pubspec.yaml', '../foo/pubspec.yaml');
+      await upstream.commitStaged();
+      expect((await fetchGit(path: 'pkgs/bar')).pubspec.name, 'foo');
+
+      await upstream.stageLink('pkgs/bar/pubspec.yaml', 'name: foo');
+      await upstream.commitStaged();
+      await expectLater(
+        fetchGit(path: 'pkgs/bar'),
+        failsWith(
+          'The pubspec.yaml of package foo is a symbolic link to a path '
+          'that is not in the repository.',
+        ),
+      );
+    });
+
+    test('fails when the folder is not the package', () async {
+      expect(
+        fetchGit(path: 'pkgs/missing'),
+        failsWith('There is no folder pkgs/missing in ${upstream.path}'),
+      );
+      // A file, a symbolic link and a submodule are not folders.
+      await upstream.stageLink('link', 'pkgs/foo');
+      await upstream.run([
+        'update-index',
+        '--add',
+        '--cacheinfo',
+        '160000,$commit,sub',
+      ]);
+      await upstream.commitStaged();
+      for (final path in ['README.md', 'link', 'sub']) {
+        await expectLater(
+          fetchGit(path: path),
+          failsWith('There is no folder $path in ${upstream.path}'),
+        );
+      }
+      expect(
+        fetchGit(path: 'pkgs/bar'),
+        failsWith('Expected package foo and found package bar.'),
+      );
+      expect(
+        fetchGit(path: '.'),
+        failsWith('Package foo has no pubspec.yaml.'),
+      );
+    });
   });
 }

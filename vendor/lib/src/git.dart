@@ -399,6 +399,11 @@ final class Repository {
     return result.exitCode == 0 ? result.stdout : null;
   }
 
+  /// Returns the contents of the file or symbolic link with the id [id].
+  ///
+  /// The contents of a symbolic link are the path it points to.
+  Future<String> readBlob(String id) => _git(['cat-file', 'blob', id]);
+
   /// Lists the entries of [tree], or returns `null` if there is no such tree.
   ///
   /// With [recursive] the entries of folders are listed instead of the
@@ -425,6 +430,46 @@ final class Repository {
             TreeEntry(path: path.join('\t'), mode: mode, id: id),
     ];
   }
+
+  /// Returns [tree] with a file at each path in [files], which maps the path
+  /// to the id of the contents of the file.
+  ///
+  /// An entry that is at such a path already is replaced.
+  Future<String> withFiles(String tree, Map<String, String> files) async {
+    await _git(['read-tree', tree]);
+    await _git(
+      ['update-index', '-z', '--index-info'],
+      stdin: [
+        for (final MapEntry(key: path, value: id) in files.entries)
+          '100644 $id\t$path\x00',
+      ].join(),
+    );
+    return await _writeTree();
+  }
+
+  /// Fetches [refspecs] from the repository at [url], with the configuration
+  /// of the user.
+  ///
+  /// A fetched ref that is not stored by its refspec is left in `FETCH_HEAD`.
+  /// Returns the outcome whatever the exit code, the caller decides what a
+  /// failure means.
+  ///
+  /// Nothing is collected afterwards: the trees of the command that is
+  /// running have no ref.
+  Future<ProcessOutput> fetch(String url, List<String> refspecs) => git.tryRun(
+    [
+      'fetch',
+      '--quiet',
+      '--no-tags',
+      '--force',
+      '--no-auto-maintenance',
+      '--',
+      url,
+      ...refspecs,
+    ],
+    workingDirectory: folder,
+    remote: true,
+  );
 
   /// Lists the files that differ between the trees [from] and [to].
   Future<List<FileChange>> changes(String from, String to) async {

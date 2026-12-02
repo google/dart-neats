@@ -86,6 +86,34 @@ vendored_dependencies:
     expect(version.toJson(), '3.10');
   });
 
+  test('git sources', () {
+    final config = VendorConfig.fromYaml('''
+vendored_dependencies:
+  foo:
+    package: foo
+    git:
+      url: https://example.com/foo.git
+  bar:
+    package: bar
+    git:
+      url: ../bar
+      ref: v1.0.0
+      path: pkgs/bar
+''');
+    final foo = config.dependencies['foo']!.source as GitSource;
+    expect(foo.url, 'https://example.com/foo.git');
+    expect(foo.ref, isNull);
+    expect(foo.path, '.');
+    expect(foo.toJson(), {
+      'git': {'url': 'https://example.com/foo.git', 'path': '.'},
+    });
+    final bar = config.dependencies['bar']!.source as GitSource;
+    expect((bar.url, bar.ref, bar.path), ('../bar', 'v1.0.0', 'pkgs/bar'));
+    expect(bar.toJson(), {
+      'git': {'url': '../bar', 'ref': 'v1.0.0', 'path': 'pkgs/bar'},
+    });
+  });
+
   test('language_version', () {
     expect(LanguageVersion.parse('inherit'), isA<InheritLanguageVersion>());
     expect(LanguageVersion.parse('upstream'), isA<UpstreamLanguageVersion>());
@@ -132,7 +160,30 @@ vendored_dependencies:
         'vendored_dependencies:\n  foo: 1',
         '"foo" must be a mapping',
       );
-      expectInvalid(entry('    package: foo\n'), 'Missing "version"');
+      expectInvalid(
+        entry('    package: foo\n'),
+        'Exactly one of "version" and "git" must be given',
+      );
+      expectInvalid(
+        entry('    package: foo\n    version: 1.0.0\n    git: {url: x}\n'),
+        'Exactly one of "version" and "git" must be given',
+      );
+      expectInvalid(
+        entry('    package: foo\n    hosted: https://x\n    git: {url: x}\n'),
+        '"hosted" cannot be combined with "git"',
+      );
+      expectInvalid(
+        entry('    package: foo\n    git: https://example.com/foo.git\n'),
+        '"git" must be a mapping',
+      );
+      expectInvalid(
+        entry('    package: foo\n    git: {ref: main}\n'),
+        'Missing "url"',
+      );
+      expectInvalid(
+        entry('    package: foo\n    git: {url: x, branch: main}\n'),
+        'Unrecognized key "branch"',
+      );
       expectInvalid(entry('    version: 1.0.0\n'), 'Missing "package"');
       expectInvalid(
         entry('    package: foo\n    version: 1.0.0\n    extra: 1\n'),

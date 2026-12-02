@@ -224,6 +224,29 @@ void main() {
         ['a.txt', 'link.txt', 'sub/b.txt'],
       );
       expect(await repository.entries('$tree:missing'), isNull);
+      expect(await repository.readBlob(ids['link.txt']!), 'sub/b.txt');
+    });
+
+    test('withFiles() puts files in a tree', () async {
+      final changed = await repository.withFiles(tree, {
+        'link.txt': ids['a.txt']!,
+        'new/c.txt': ids['sub/b.txt']!,
+      });
+      expect(
+        {
+          for (final entry in (await repository.entries(
+            changed,
+            recursive: true,
+          ))!)
+            entry.path: (entry.id, entry.isFile),
+        },
+        {
+          'a.txt': (ids['a.txt'], true),
+          'link.txt': (ids['a.txt'], true),
+          'new/c.txt': (ids['sub/b.txt'], true),
+          'sub/b.txt': (ids['sub/b.txt'], true),
+        },
+      );
     });
   });
 

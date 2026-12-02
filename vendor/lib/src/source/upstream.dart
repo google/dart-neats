@@ -23,9 +23,12 @@ import '../exceptions.dart';
 import '../git.dart';
 import '../lock.dart';
 import '../root_package.dart';
+import 'git.dart';
 import 'hosted.dart';
 
 /// Ref of the commit holding the upstream files in a scratch repository.
+///
+/// The ref keeps the commit from being collected.
 const _upstreamRef = 'refs/vendor/upstream';
 
 /// The pristine files of a package, stored in a scratch repository.
@@ -56,6 +59,9 @@ final class Upstream {
 /// When [pin] is given, the files must be the ones that were pinned. Files
 /// that [repository] holds already are not fetched again.
 ///
+/// A symbolic link in a git repository that leads to a file of the repository
+/// is stored as that file.
+///
 /// Throws [VendorFailure] if the package cannot be fetched or differs from
 /// [pin].
 Future<Upstream> fetchUpstream(
@@ -73,6 +79,13 @@ Future<Upstream> fetchUpstream(
       source,
       pin is LockedHostedSource ? pin : null,
     ),
+    GitSource() => await _fetchGit(
+      ctx,
+      repository,
+      package,
+      source,
+      pin is LockedGitSource ? pin : null,
+    ),
   };
   if (links['pubspec.yaml'] case final kind?) {
     throw VendorFailure(
@@ -84,19 +97,57 @@ Future<Upstream> fetchUpstream(
   if (pubspec == null) {
     throw VendorFailure(ExitCode.data, 'Package $package has no pubspec.yaml.');
   }
+  final Pubspec parsed;
   try {
-    return Upstream(
-      tree: tree,
-      source: locked,
-      pubspec: parsePubspec(pubspec),
-      links: links,
-    );
+    parsed = parsePubspec(pubspec);
   } on FormatException catch (e) {
     throw VendorFailure(
       ExitCode.data,
       'Unable to read the pubspec.yaml of $package: ${e.message}',
     );
   }
+  if (parsed.name != package) {
+    throw VendorFailure(
+      ExitCode.data,
+      'Expected package $package and found package ${parsed.name}.',
+    );
+  }
+  return Upstream(tree: tree, source: locked, pubspec: parsed, links: links);
+}
+
+Future<(String, LockedSource, Map<String, String>)> _fetchGit(
+  VendorContext ctx,
+  Repository repository,
+  String package,
+  GitSource source,
+  LockedGitSource? pin,
+) async {
+  final commit = await fetchGitCommit(
+    ctx,
+    repository,
+    source,
+    commit: pin?.commit,
+  );
+  await repository.updateRef(_upstreamRef, commit);
+  final read = await readPackage(repository, commit: commit, path: source.path);
+  if (read == null) {
+    throw VendorFailure(
+      ExitCode.data,
+      'There is no folder ${source.path} in ${source.url} at $commit.',
+    );
+  }
+  final (tree, links) = read;
+  return (
+    tree,
+    pin ??
+        LockedGitSource(
+          source.url,
+          ref: source.ref,
+          path: source.path,
+          commit: commit,
+        ),
+    links,
+  );
 }
 
 Future<(String, LockedSource, Map<String, String>)> _fetchHosted(

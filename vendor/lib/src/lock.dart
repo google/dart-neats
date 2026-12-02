@@ -226,6 +226,17 @@ sealed class LockedSource {
   const LockedSource();
 
   factory LockedSource._read(YamlReader reader) {
+    final git = reader.map('git');
+    if (git != null) {
+      final source = LockedGitSource(
+        git.requiredString('url'),
+        ref: git.string('ref'),
+        path: git.requiredString('path'),
+        commit: git.requiredString('commit'),
+      );
+      git.done();
+      return source;
+    }
     final Version version;
     final Uri hostedUrl;
     try {
@@ -275,5 +286,30 @@ final class LockedHostedSource extends LockedSource {
     'version': version.toString(),
     'hosted': hostedUrl.toString(),
     'sha256': sha256,
+  };
+}
+
+/// A package in a git repository, pinned to a commit.
+final class LockedGitSource extends LockedSource {
+  final String url;
+  final String? ref;
+  final String path;
+
+  /// Id of the commit that [ref] named when the package was fetched.
+  final String commit;
+
+  const LockedGitSource(
+    this.url, {
+    required this.ref,
+    required this.path,
+    required this.commit,
+  });
+
+  @override
+  Source get unpinned => GitSource(url, ref: ref, path: path);
+
+  @override
+  Map<String, Object?> toJson() => {
+    'git': {'url': url, 'ref': ?ref, 'path': path, 'commit': commit},
   };
 }
