@@ -36,6 +36,9 @@ dartdoc:
     testing:
       markdown: doc/12_testing.md
       displayName: 'Testing'
+    json_values:
+      markdown: doc/13_json_values.md
+      displayName: 'JSON values'
   categoryOrder:
   - schema
   - inserting_rows
@@ -49,4 +52,5 @@ dartdoc:
   - custom_data_types
   - migrations
   - testing
+  - json_values
   showUndocumentedCategories: true
