@@ -15,6 +15,8 @@ class that implements `CustomDataType<T>`, where `T` is one of:
 > Implementations of [CustomDataType] serves exclusively to facilitate
 > convenient serialization and deserialization of custom types.
 
+For JSON-backed types, see [JSON values](13_json_values.md).
+
 ## Implementing a `CustomDataType`
 Implemeting a `CustomDataType<T>` is straight forward, you pick a `T` which must
 be one of the existing columns types supported by `package:typed_sql`. Then you
