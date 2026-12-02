@@ -11,6 +11,11 @@ run `dart run vendor`.
  * `dart run vendor` has commands: `sync` (the default), `verify` and `status`.
    All of them take `--json`. The `--dry-run` flag is gone, `status` and
    `verify` report what `sync` would change.
+ * `vendor add <package>` vendors a package like `dart pub add` adds one: it
+   writes the entry in `vendor.yaml`, raises the SDK constraint and adds the
+   dependencies of the package to `pubspec.yaml`, rewrites imports and removes
+   the package from `pubspec.yaml`. `vendor remove <name>` reverses it and
+   `vendor upgrade <name>` changes the version.
  * Changes to vendored code are kept as patches: `patches` in `vendor.yaml`
    lists them in order, the files are
    `lib/src/third_party/patch/<name>-<slug>.patch`.

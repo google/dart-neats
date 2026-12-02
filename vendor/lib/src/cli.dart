@@ -21,13 +21,17 @@ import 'package:args/command_runner.dart';
 import 'package:http/http.dart' as http;
 import 'package:io/ansi.dart' as ansi;
 import 'package:package_config/package_config.dart' show findPackageConfig;
+import 'package:pub_semver/pub_semver.dart' show Version;
 
+import 'commands/add.dart';
 import 'commands/patch.dart';
+import 'commands/remove.dart';
 import 'commands/resume.dart';
 import 'commands/status.dart';
 import 'commands/sync.dart';
+import 'commands/upgrade.dart';
 import 'commands/verify.dart';
-import 'config.dart' show parseHostedUrl;
+import 'config.dart' show GitSource, parseHostedUrl;
 import 'context.dart';
 import 'exceptions.dart';
 import 'result.dart';
@@ -74,6 +78,9 @@ final class _VendorCommandRunner extends CommandRunner<int> {
       valueHelp: 'dir',
       defaultsTo: '.',
     );
+    addCommand(_AddCommand());
+    addCommand(_RemoveCommand());
+    addCommand(_UpgradeCommand());
     addCommand(_SyncCommand());
     addCommand(_VerifyCommand());
     addCommand(_StatusCommand());
@@ -143,7 +150,9 @@ abstract class _VendorCommand extends Command<int> {
       }
       return switch (result) {
         VerifyResult(:final problems) when problems.isNotEmpty => 1,
-        SyncResult(conflict: _?) || PatchResult(conflict: _?) => 1,
+        SyncResult(conflict: _?) ||
+        PatchResult(conflict: _?) ||
+        RemoveResult(conflict: _?) => 1,
         _ => ExitCode.success.code,
       };
     } finally {
@@ -191,6 +200,151 @@ Uri _defaultHostedUrl() {
     return parseHostedUrl(url);
   } on FormatException catch (e) {
     throw VendorFailure(ExitCode.config, 'PUB_HOSTED_URL: ${e.message}');
+  }
+}
+
+final class _AddCommand extends _VendorCommand {
+  _AddCommand() {
+    argParser
+      ..addOption(
+        'name',
+        help: 'Name of the folder in lib/src/third_party/.',
+        valueHelp: 'name',
+      )
+      ..addOption(
+        'git-url',
+        help: 'Vendor the package from a git repository.',
+        valueHelp: 'url',
+      )
+      ..addOption(
+        'git-ref',
+        help: 'Branch, tag or commit in the git repository.',
+        valueHelp: 'ref',
+      )
+      ..addOption(
+        'git-path',
+        help: 'Folder of the package in the git repository.',
+        valueHelp: 'path',
+      )
+      ..addFlag(
+        'rewrite',
+        defaultsTo: true,
+        help:
+            'Rewrite imports of the package in the root package and remove '
+            'it from pubspec.yaml.',
+      );
+  }
+
+  @override
+  String get name => 'add';
+
+  @override
+  String get invocation =>
+      super.invocation.replaceFirst('[arguments]', '<package>[:<version>]');
+
+  @override
+  String get description =>
+      'Vendor a package.\n\n'
+      'Adds the package to vendor.yaml, at the version the root package '
+      'resolves to or else the latest, adds its dependencies to '
+      'pubspec.yaml, and syncs.';
+
+  @override
+  Future<Result> execute(VendorContext ctx) {
+    final arguments = argResults!;
+    if (arguments.rest.length != 1) {
+      usageException('Expected one package.');
+    }
+    final [package, ...version] = arguments.rest.single.split(':');
+    final gitUrl = arguments.option('git-url');
+    if (gitUrl == null &&
+        (arguments.wasParsed('git-ref') || arguments.wasParsed('git-path'))) {
+      usageException('--git-ref and --git-path need --git-url.');
+    }
+    if (gitUrl != null && version.isNotEmpty) {
+      usageException('A version cannot be combined with --git-url.');
+    }
+    final Version? parsed;
+    try {
+      parsed = version.isEmpty ? null : Version.parse(version.join(':'));
+    } on FormatException {
+      usageException('"${version.join(':')}" is not a version.');
+    }
+    return add(
+      ctx,
+      package,
+      version: parsed,
+      git: gitUrl == null
+          ? null
+          : GitSource(
+              gitUrl,
+              ref: arguments.option('git-ref'),
+              path: arguments.option('git-path') ?? '.',
+            ),
+      name: arguments.option('name'),
+      rewrite: arguments.flag('rewrite'),
+    );
+  }
+}
+
+final class _RemoveCommand extends _PackageCommand {
+  _RemoveCommand() {
+    argParser.addFlag(
+      'force',
+      negatable: false,
+      help: 'Discard changes in the vendored folder that are not in a patch.',
+    );
+  }
+
+  @override
+  String get name => 'remove';
+
+  @override
+  String get description =>
+      'Stop vendoring a package.\n\n'
+      'Removes the package from vendor.yaml, deletes its folder and patches, '
+      'reverses the import rewrites and adds the package back to '
+      'pubspec.yaml.';
+
+  @override
+  Future<Result> execute(VendorContext ctx) =>
+      remove(ctx, positional(1).single, force: argResults!.flag('force'));
+}
+
+final class _UpgradeCommand extends _PackageCommand {
+  _UpgradeCommand() {
+    argParser.addFlag(
+      'force',
+      negatable: false,
+      help: 'Discard changes in vendored folders that are not in a patch.',
+    );
+  }
+
+  @override
+  String get name => 'upgrade';
+
+  @override
+  String get otherArguments => ' [<version>]';
+
+  @override
+  String get description =>
+      'Vendor another version of a package.\n\n'
+      'A hosted package gets <version>, or the latest version. A package '
+      'from git gets the ref <version> when given, and the commit that its '
+      'ref names now. Patches are merged into the new version.';
+
+  @override
+  Future<Result> execute(VendorContext ctx) {
+    final rest = argResults!.rest;
+    if (rest.isEmpty || rest.length > 2) {
+      usageException('Expected a name and optionally a version.');
+    }
+    return upgrade(
+      ctx,
+      rest.first,
+      target: rest.elementAtOrNull(1),
+      force: argResults!.flag('force'),
+    );
   }
 }
 
@@ -490,6 +644,38 @@ String _describe(Result result) {
       }
     case AbortResult(:final name):
       buffer.writeln('Restored $thirdPartyFolder/$name');
+    case AddResult(
+      :final name,
+      :final addedDependencies,
+      :final sdkConstraint,
+      :final rewrittenFiles,
+    ):
+      buffer.writeln('Added $thirdPartyFolder/$name');
+      if (sdkConstraint != null) {
+        buffer.writeln('Raised the SDK constraint to $sdkConstraint');
+      }
+      for (final dependency in addedDependencies) {
+        buffer.writeln('Added $dependency to pubspec.yaml');
+      }
+      for (final file in rewrittenFiles) {
+        buffer.writeln('Rewrote imports in $file');
+      }
+    case RemoveResult(
+      :final name,
+      :final addedDependency,
+      :final rewrittenFiles,
+      :final conflict,
+    ):
+      buffer.writeln('Removed $name from vendor.yaml');
+      if (addedDependency != null) {
+        buffer.writeln('Added $addedDependency to pubspec.yaml');
+      }
+      for (final file in rewrittenFiles) {
+        buffer.writeln('Rewrote imports in $file');
+      }
+      if (conflict != null) {
+        _describeConflict(buffer, conflict);
+      }
   }
   return buffer.toString();
 }

@@ -13,10 +13,11 @@
 // limitations under the License.
 
 import 'dart:convert' show jsonEncode, utf8;
-import 'dart:io' show Directory, File, IOException;
+import 'dart:io' show Directory, File, IOException, Platform;
 
 import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart' show Version;
+import 'package:pubspec_parse/pubspec_parse.dart' show Pubspec;
 
 import 'config.dart';
 import 'context.dart';
@@ -29,6 +30,10 @@ import 'operation.dart';
 import 'root_package.dart';
 import 'source/upstream.dart';
 import 'version.dart';
+
+/// Ref of the commit holding the last tree that the mechanical step built in
+/// a scratch repository.
+const _baseRef = 'refs/vendor/base';
 
 /// A root package with its `vendor.yaml` and `vendor.lock`.
 final class Project {
@@ -120,8 +125,9 @@ final class Project {
   /// any patches.
   ///
   /// Fetches the package, unless [repository] holds it already, and runs the
-  /// mechanical step for the root package named [rootPackage]. When [pin] is
-  /// given the package must be what was pinned.
+  /// mechanical step for the root package named [rootPackage], unless
+  /// [repository] holds its result for the same input and the same SDK. When
+  /// [pin] is given the package must be what was pinned.
   ///
   /// Throws [VendorFailure] if the package cannot be fetched, differs from
   /// [pin], or needs a newer SDK than the root package allows.
@@ -165,6 +171,25 @@ final class Project {
       pin: pin,
     );
     root.checkSdk(name, dependency, upstream.pubspec);
+
+    // The mechanical step gives the same tree for the same input, as long as
+    // the SDK and with it `dart format` are the same.
+    final key = jsonEncode({
+      'vendor': packageVersion,
+      'sdk': Platform.version,
+      'upstream': upstream.tree,
+      'name': name,
+      'package': dependency.package,
+      'language_version': dependency.languageVersion.toJson(),
+      'import_rewrites': dependency.importRewrites,
+      'include': dependency.include,
+      'root_package': rootPackage,
+      'root_language_version': root.languageVersion,
+    });
+    final built = await repository.readCommit(_baseRef);
+    if (built != null && built.message == key) {
+      return (built.tree, LockedDependency.pin(dependency, upstream.source));
+    }
     final tree = await ctx.withTempFolder((folder) async {
       final source = p.join(folder, 'upstream');
       final output = p.join(folder, 'output');
@@ -182,6 +207,10 @@ final class Project {
       );
       return await _folderTree(repository, output, name);
     });
+    await repository.updateRef(
+      _baseRef,
+      await repository.commit(tree, message: key),
+    );
     return (tree, LockedDependency.pin(dependency, upstream.source));
   }
 
@@ -213,6 +242,41 @@ final class Project {
       _ => null,
     };
   }
+
+  /// Lists the dependencies of the vendored package [name] that it takes from
+  /// pub: those that its entry does not rewrite to a vendored package.
+  ///
+  /// The dependencies are read from the `vendored-pubspec.yaml` in its folder,
+  /// the list is empty without one.
+  List<String> pubDependencies(String name) {
+    final dependency = config.dependencies[name];
+    final file = File(
+      p.join(ctx.vendoredFolder(name), 'vendored-pubspec.yaml'),
+    );
+    if (dependency == null || !file.existsSync()) {
+      return const [];
+    }
+    final Pubspec pubspec;
+    try {
+      pubspec = parsePubspec(file.readAsStringSync());
+    } on FormatException {
+      return const [];
+    }
+    return [
+      for (final package in pubspec.dependencies.keys)
+        if (!dependency.importRewrites.containsKey(package)) package,
+    ];
+  }
+
+  /// Lists the dependencies of the vendored package [name] that nothing
+  /// provides.
+  ///
+  /// A dependency is provided when the entry of [name] rewrites it to a
+  /// vendored package, or when the root package depends on it.
+  List<String> missingDependencies(String name) => [
+    for (final package in pubDependencies(name))
+      if (!root.pubspec.dependencies.containsKey(package)) package,
+  ];
 
   /// Returns the tree of the files in the folder of [name], or `null` if the
   /// folder does not exist.

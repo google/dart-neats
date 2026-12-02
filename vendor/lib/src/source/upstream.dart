@@ -184,18 +184,15 @@ Future<(String, LockedSource)> _fetchArchive(
 ) async {
   final hostedUrl = source.hostedUrl ?? ctx.defaultHostedUrl;
   final version = source.version;
-  final cached = await repository.resolve(_upstreamRef);
-  final cachedPin = cached == null
-      ? null
-      : (await repository.messageOf(cached)).trim();
+  final cached = await repository.readCommit(_upstreamRef);
   String describe(String sha256) => jsonEncode({
     'package': package,
     'version': version.toString(),
     'sha256': sha256,
   });
 
-  if (pin != null && cached != null && cachedPin == describe(pin.sha256)) {
-    return (await repository.treeOf(cached), pin);
+  if (pin != null && cached?.message == describe(pin.sha256)) {
+    return (cached!.tree, pin);
   }
 
   final listing = await listVersions(ctx, hostedUrl, package);
@@ -207,9 +204,9 @@ Future<(String, LockedSource)> _fetchArchive(
     );
   }
   if (listed.archiveSha256 case final sha256?
-      when pin == null && cached != null && cachedPin == describe(sha256)) {
+      when pin == null && cached?.message == describe(sha256)) {
     return (
-      await repository.treeOf(cached),
+      cached!.tree,
       LockedHostedSource(version, hostedUrl: hostedUrl, sha256: sha256),
     );
   }

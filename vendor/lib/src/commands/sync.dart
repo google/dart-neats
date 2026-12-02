@@ -34,6 +34,9 @@ import '../stack.dart';
 /// Afterwards changes to the `import_rewrites` of the root package are
 /// applied to the Dart files of the root package.
 ///
+/// The packages named in [repin] are fetched again and pinned to what their
+/// source is now, which moves a git source to the commit of its ref.
+///
 /// When a patch has conflicts, the vendored folder is left with conflict
 /// markers and the result has a [SyncResult.conflict]. Packages after it and
 /// the root package are synced by `vendor continue`.
@@ -44,7 +47,11 @@ import '../stack.dart';
 ///  * a folder to create exists already,
 ///  * a package cannot be fetched, or differs from what `vendor.lock` pins,
 ///  * a command that stopped on a conflict has not been continued or aborted.
-Future<SyncResult> sync(VendorContext ctx, {bool force = false}) async {
+Future<SyncResult> sync(
+  VendorContext ctx, {
+  bool force = false,
+  Set<String> repin = const {},
+}) async {
   final project = Project.load(ctx);
   final changes = <PackageChange>[];
   final vendored = {
@@ -53,7 +60,12 @@ Future<SyncResult> sync(VendorContext ctx, {bool force = false}) async {
   };
 
   for (final name in project.config.dependencies.keys) {
-    final (change, conflict) = await _syncPackage(project, name, force: force);
+    final (change, conflict) = await _syncPackage(
+      project,
+      name,
+      force: force,
+      repin: repin.contains(name),
+    );
     if (conflict != null) {
       return SyncResult(
         packages: changes,
@@ -89,6 +101,7 @@ Future<(PackageChange, Conflict?)> _syncPackage(
   Project project,
   String name, {
   required bool force,
+  required bool repin,
 }) async {
   final ctx = project.ctx;
   final dependency = project.config.dependencies[name]!;
@@ -118,7 +131,7 @@ Future<(PackageChange, Conflict?)> _syncPackage(
     repository,
     name,
     dependency,
-    pin: project.pinFor(dependency, locked),
+    pin: repin ? null : project.pinFor(dependency, locked),
   );
   final outcome = await project.applyPatches(
     repository,

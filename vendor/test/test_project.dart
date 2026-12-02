@@ -145,14 +145,18 @@ ${dependencies.entries.map((e) => '  ${e.key}: ${e.value}\n').join()}
 /// Describes the root package `myapp` in `app/` of the sandbox.
 d.DirectoryDescriptor app({
   String sdk = '^3.5.0',
+  Map<String, String> dependencies = const {},
   String? vendorYaml,
   List<d.Descriptor> files = const [],
 }) => d.dir('app', [
-  d.file('pubspec.yaml', '''
+  d.file(
+    'pubspec.yaml',
+    '''
 name: myapp
 environment:
   sdk: $sdk
-'''),
+${dependencies.isEmpty ? '' : 'dependencies:\n'}${dependencies.entries.map((e) => '  ${e.key}: ${e.value}\n').join()}''',
+  ),
   if (vendorYaml != null) d.file('vendor.yaml', vendorYaml),
   ...files,
 ]);

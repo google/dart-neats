@@ -288,8 +288,14 @@ void main() {
     );
     expect(child, isNot(base));
 
-    expect((await repository.messageOf(base)).trim(), 'base\n\n{"a": 1}');
+    expect(await repository.readCommit(base), (
+      commit: base,
+      tree: tree,
+      message: 'base\n\n{"a": 1}',
+    ));
     expect(await repository.treeOf(child), tree);
+    expect(await repository.readCommit('refs/vendor/missing'), isNull);
+    expect(await repository.history('refs/vendor/missing'), isEmpty);
     expect(await repository.readFile(tree, 'pubspec.yaml'), 'name: a\n');
     expect(await repository.readFile(tree, 'lib/a.dart'), '// a\n');
     expect(await repository.readFile(tree, 'missing.txt'), isNull);

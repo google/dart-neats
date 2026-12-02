@@ -66,15 +66,18 @@ vendored_dependencies:
     expect(result.exitCode, 0);
     expect(
       result.out,
-      allOf(
+      allOf([
         contains('Usage: dart run vendor [command] [arguments]'),
         contains('sync'),
         contains('verify'),
         contains('status'),
+        contains('add'),
+        contains('remove'),
+        contains('upgrade'),
         contains('patch'),
         contains('continue'),
         contains('abort'),
-      ),
+      ]),
     );
     await d.nothing('app/vendor.lock').validate();
 

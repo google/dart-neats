@@ -49,6 +49,25 @@ void main() {
         ],
       ),
       const AbortResult('foo'),
+      const AddResult(
+        name: 'foo',
+        entry: {'package': 'foo', 'version': '1.0.0'},
+        addedDependencies: ['bar'],
+        removedDependency: true,
+        sdkConstraint: '^3.8.0',
+        rewrittenFiles: ['lib/a.dart'],
+      ),
+      const RemoveResult(
+        name: 'foo',
+        addedDependency: 'foo:^1.0.0',
+        rewrittenFiles: ['lib/a.dart'],
+        conflict: Conflict(name: 'bar', patch: 'fix', files: []),
+      ),
+      const RemoveResult(
+        name: 'foo',
+        addedDependency: null,
+        rewrittenFiles: [],
+      ),
       VerifyResult([
         const Problem('root problem'),
         Problem(

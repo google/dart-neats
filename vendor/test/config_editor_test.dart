@@ -93,4 +93,138 @@ vendored_dependencies:
       );
     });
   });
+
+  test('addDependency() and addRootRewrite() create the file', () async {
+    final editor = ConfigEditor.read(project.context)
+      ..addDependency('foo', {'package': 'foo', 'version': '1.0.0'})
+      ..addRootRewrite('foo', 'foo')
+      ..addDependency('my_bar', {
+        'package': 'bar',
+        'git': {'url': 'https://example.com/bar.git', 'path': '.'},
+        'import_rewrites': {'foo': 'foo'},
+      });
+    await d.dir('app').create();
+    editor.save();
+    expect(project.read('vendor.yaml'), '''
+import_rewrites:
+  foo: foo
+vendored_dependencies:
+  foo:
+    package: foo
+    version: 1.0.0
+  my_bar:
+    package: bar
+    git:
+      url: https://example.com/bar.git
+      path: .
+    import_rewrites:
+      foo: foo
+''');
+  });
+
+  // New keys go where yaml_edit puts them: in alphabetical order when the
+  // keys of the mapping are sorted, at the end otherwise.
+  test('addDependency() keeps what is in the file', () async {
+    expect(
+      await edit(
+        '''
+# Packages we patch.
+vendored_dependencies:
+  foo: # for a fix
+    package: foo
+    version: 1.0.0
+''',
+        (editor) {
+          editor
+            ..addDependency('bar', {'package': 'bar', 'version': '2.0.0'})
+            ..addRootRewrite('bar', 'bar');
+        },
+      ),
+      '''
+# Packages we patch.
+import_rewrites:
+  bar: bar
+vendored_dependencies:
+  bar:
+    package: bar
+    version: 2.0.0
+  foo: # for a fix
+    package: foo
+    version: 1.0.0
+''',
+    );
+  });
+
+  test('removeDependency() removes the rewrites to the entry', () async {
+    expect(
+      await edit('''
+import_rewrites:
+  foo: my_foo
+  bar: bar
+vendored_dependencies:
+  my_foo:
+    package: foo
+    version: 1.0.0
+  bar:
+    package: bar
+    version: 1.0.0
+    import_rewrites:
+      foo: my_foo
+      baz: baz
+  baz:
+    package: baz
+    version: 1.0.0
+    import_rewrites:
+      foo: my_foo
+''', (editor) => editor.removeDependency('my_foo')),
+      '''
+import_rewrites:
+  bar: bar
+vendored_dependencies:
+  bar:
+    package: bar
+    version: 1.0.0
+    import_rewrites:
+      baz: baz
+  baz:
+    package: baz
+    version: 1.0.0
+    import_rewrites:
+      {}
+''',
+    );
+  });
+
+  test('setEntry() sets a key of an entry', () async {
+    const yaml = '''
+vendored_dependencies:
+  foo:
+    package: foo
+    version: 1.0.0 # pinned
+  bar:
+    package: bar
+    git:
+      url: https://example.com/bar.git
+''';
+    expect(
+      await edit(yaml, (editor) {
+        editor
+          ..setEntry('foo', ['version'], '1.10.0')
+          ..setEntry('foo', ['language_version'], 'upstream')
+          ..setEntry('bar', ['git', 'ref'], 'v2');
+      }),
+      '''
+vendored_dependencies:
+  foo:
+    language_version: upstream
+    package: foo
+    version: 1.10.0 # pinned
+  bar:
+    package: bar
+    git:
+      ref: v2
+      url: https://example.com/bar.git
+''',
+    );
+  });
 }

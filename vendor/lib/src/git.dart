@@ -387,13 +387,28 @@ final class Repository {
     return result.exitCode == 0 ? result.stdout.trim() : null;
   }
 
+  /// Reads the commit that [revision] names, or returns `null` if there is no
+  /// such commit.
+  Future<({String commit, String tree, String message})?> readCommit(
+    String revision,
+  ) async {
+    final result = await git.tryRun([
+      'log',
+      '--max-count=1',
+      '--format=%H%x00%T%x00%B',
+      '--end-of-options',
+      revision,
+    ], workingDirectory: folder);
+    if (result.exitCode != 0) {
+      return null;
+    }
+    final [commit, tree, message] = result.stdout.split('\x00');
+    return (commit: commit, tree: tree, message: message.trim());
+  }
+
   /// Returns the id of the tree of [commit].
   Future<String> treeOf(String commit) async =>
       (await _git(['rev-parse', '--verify', '$commit^{tree}'])).trim();
-
-  /// Returns the message of [commit].
-  Future<String> messageOf(String commit) =>
-      _git(['show', '--no-patch', '--format=%B', commit]);
 
   /// Makes [ref] point to [commit].
   Future<void> updateRef(String ref, String commit) =>
@@ -493,18 +508,23 @@ final class Repository {
 
   /// Lists the commits from the first ancestor of [head] to [head] itself.
   ///
-  /// The history must be linear.
+  /// The history must be linear. Returns an empty list if [head] does not
+  /// name a commit.
   Future<List<({String commit, String tree, String subject})>> history(
     String head,
   ) async {
-    final output = await _git([
+    final result = await git.tryRun([
       'log',
       '--reverse',
       '--format=%H%x09%T%x09%s',
+      '--end-of-options',
       head,
-    ]);
+    ], workingDirectory: folder);
+    if (result.exitCode != 0) {
+      return const [];
+    }
     return [
-      for (final line in const LineSplitter().convert(output))
+      for (final line in const LineSplitter().convert(result.stdout))
         if (line.split('\t') case [final commit, final tree, ...final subject])
           (commit: commit, tree: tree, subject: subject.join('\t')),
     ];

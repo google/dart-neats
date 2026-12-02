@@ -29,6 +29,8 @@ sealed class Result {
         'patch' => PatchResult.fromJson(json),
         'patch_list' => PatchListResult.fromJson(json),
         'abort' => AbortResult.fromJson(json),
+        'add' => AddResult.fromJson(json),
+        'remove' => RemoveResult.fromJson(json),
         final other => throw FormatException('Unknown result "$other"'),
       };
 
@@ -289,6 +291,99 @@ final class VerifyResult extends Result {
   Map<String, Object?> toJson() => {
     'result': 'verify',
     'problems': [for (final problem in problems) problem.toJson()],
+  };
+}
+
+/// Outcome of `vendor add`.
+final class AddResult extends Result {
+  /// Name of the vendored folder.
+  final String name;
+
+  /// The entry of the package in `vendor.lock`, as JSON.
+  final Map<String, Object?> entry;
+
+  /// Names of the packages that were added to `pubspec.yaml`.
+  final List<String> addedDependencies;
+
+  /// Whether the package was removed from `pubspec.yaml`.
+  final bool removedDependency;
+
+  /// The SDK constraint that `pubspec.yaml` was given, or `null` if it was
+  /// left alone.
+  final String? sdkConstraint;
+
+  /// Files of the root package whose imports were rewritten.
+  final List<String> rewrittenFiles;
+
+  const AddResult({
+    required this.name,
+    required this.entry,
+    required this.addedDependencies,
+    required this.removedDependency,
+    required this.sdkConstraint,
+    required this.rewrittenFiles,
+  });
+
+  factory AddResult.fromJson(Map<String, Object?> json) => AddResult(
+    name: json['name'] as String,
+    entry: json['entry'] as Map<String, Object?>,
+    addedDependencies: (json['added_dependencies'] as List<Object?>).cast(),
+    removedDependency: json['removed_dependency'] as bool,
+    sdkConstraint: json['sdk_constraint'] as String?,
+    rewrittenFiles: (json['rewritten_files'] as List<Object?>).cast(),
+  );
+
+  @override
+  Map<String, Object?> toJson() => {
+    'result': 'add',
+    'name': name,
+    'entry': entry,
+    'added_dependencies': addedDependencies,
+    'removed_dependency': removedDependency,
+    'sdk_constraint': sdkConstraint,
+    'rewritten_files': rewrittenFiles,
+  };
+}
+
+/// Outcome of `vendor remove`.
+final class RemoveResult extends Result {
+  /// Name of the vendored folder that was removed.
+  final String name;
+
+  /// The argument of `dart pub add` that put the package back in
+  /// `pubspec.yaml`, or `null` if it was not added.
+  final String? addedDependency;
+
+  /// Files of the root package whose imports were rewritten.
+  final List<String> rewrittenFiles;
+
+  /// The conflict that the sync stopped on, if any.
+  ///
+  /// A package that imported the removed one is built again, its patches may
+  /// not apply.
+  final Conflict? conflict;
+
+  const RemoveResult({
+    required this.name,
+    required this.addedDependency,
+    required this.rewrittenFiles,
+    this.conflict,
+  });
+
+  factory RemoveResult.fromJson(Map<String, Object?> json) => RemoveResult(
+    name: json['name'] as String,
+    addedDependency: json['added_dependency'] as String?,
+    rewrittenFiles: (json['rewritten_files'] as List<Object?>).cast(),
+    conflict: Conflict.fromJsonOrNull(json['conflict']),
+  );
+
+  @override
+  Map<String, Object?> toJson() => {
+    'result': 'remove',
+    'name': name,
+    'added_dependency': addedDependency,
+    'rewritten_files': rewrittenFiles,
+    'conflict': conflict?.toJson(),
   };
 }
 

@@ -192,14 +192,13 @@ extension ProjectStacks on Project {
     String name,
     LockedDependency locked,
   ) async {
-    final tip = await repository.resolve(appliedRef);
-    if (tip == null) {
+    final history = await repository.history(appliedRef);
+    if (history.isEmpty ||
+        history.first.subject != _describeBase(locked, lock.rootPackage)) {
       return null;
     }
-    final stack = await readStack(repository, tip);
-    final base = (await repository.messageOf(stack.base)).trim();
-    if (base != _describeBase(locked, lock.rootPackage) ||
-        jsonEncode(stack.slugs) != jsonEncode(locked.patches)) {
+    final stack = _stackOf(history);
+    if (jsonEncode(stack.slugs) != jsonEncode(locked.patches)) {
       return null;
     }
     for (final patch in stack.patches) {
@@ -314,22 +313,24 @@ extension ProjectStacks on Project {
   );
 
   /// Reads the stack that ends in the commit [tip] from [repository].
-  Future<Stack> readStack(Repository repository, String tip) async {
-    final history = await repository.history(tip);
-    return Stack(
-      base: history.first.commit,
-      baseTree: history.first.tree,
-      patches: [
-        for (var i = 1; i < history.length; i++)
-          StackPatch(
-            slug: history[i].subject,
-            commit: history[i].commit,
-            tree: history[i].tree,
-            parentTree: history[i - 1].tree,
-          ),
-      ],
-    );
-  }
+  Future<Stack> readStack(Repository repository, String tip) async =>
+      _stackOf(await repository.history(tip));
+
+  Stack _stackOf(
+    List<({String commit, String tree, String subject})> history,
+  ) => Stack(
+    base: history.first.commit,
+    baseTree: history.first.tree,
+    patches: [
+      for (var i = 1; i < history.length; i++)
+        StackPatch(
+          slug: history[i].subject,
+          commit: history[i].commit,
+          tree: history[i].tree,
+          parentTree: history[i - 1].tree,
+        ),
+    ],
+  );
 
   /// Applies the patches [slugs] of [name] on top of [stack], in order.
   ///

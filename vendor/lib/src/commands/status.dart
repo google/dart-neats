@@ -12,11 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'dart:io' show File;
-
-import 'package:path/path.dart' as p;
-import 'package:pubspec_parse/pubspec_parse.dart' show Pubspec;
-
 import '../context.dart';
 import '../exceptions.dart';
 import '../operation.dart';
@@ -70,7 +65,7 @@ Future<StatusResult> status(VendorContext ctx) async {
           for (final slug in listPatchFiles(ctx, name))
             if (!listed.contains(slug)) slug,
         ],
-        missingDependencies: _missingDependencies(project, name),
+        missingDependencies: project.missingDependencies(name),
       ),
     );
   }
@@ -84,31 +79,4 @@ Future<StatusResult> status(VendorContext ctx) async {
             files: operation.files,
           ),
   );
-}
-
-/// Lists the dependencies of the vendored package [name] that nothing
-/// provides.
-///
-/// A dependency is provided when the entry of [name] rewrites it to a vendored
-/// package, or when the root package depends on it.
-List<String> _missingDependencies(Project project, String name) {
-  final dependency = project.config.dependencies[name];
-  final file = File(
-    p.join(project.ctx.vendoredFolder(name), 'vendored-pubspec.yaml'),
-  );
-  if (dependency == null || !file.existsSync()) {
-    return const [];
-  }
-  final Pubspec pubspec;
-  try {
-    pubspec = Pubspec.parse(file.readAsStringSync(), lenient: true);
-  } on Exception {
-    return const [];
-  }
-  return [
-    for (final package in pubspec.dependencies.keys)
-      if (!dependency.importRewrites.containsKey(package) &&
-          !project.root.pubspec.dependencies.containsKey(package))
-        package,
-  ];
 }

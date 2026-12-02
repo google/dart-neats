@@ -42,9 +42,22 @@ manage packages that are copied into your source tree.
 
 ## Usage
 
-Add `package:vendor` as a dev dependency (`dart pub add dev:vendor`) and
-describe the packages to vendor in `vendor.yaml`, next to `pubspec.yaml`.
-`git` 2.32 or newer must be installed.
+Add `package:vendor` as a dev dependency (`dart pub add dev:vendor`), then
+vendor a package. `git` 2.32 or newer must be
+installed.
+
+```console
+$ dart run vendor add pem
+```
+
+This copies `pem` into `lib/src/third_party/pem/`, rewrites the imports of
+`package:pem` in your package, removes `pem` from `pubspec.yaml` and adds the
+dependencies of `pem` to it. Use `pem:2.0.6` for a given version, `--git-url`
+for a git repository, and `--no-rewrite` to keep using the copy from pub next
+to the vendored one. `dart run vendor remove pem` reverses all of it.
+
+The vendored packages are described in `vendor.yaml`, next to `pubspec.yaml`,
+which can also be written by hand:
 
 ```yaml
 # vendor.yaml
@@ -88,14 +101,21 @@ vendored_dependencies:
       - <slug>
 ```
 
-`dart run vendor` then copies the packages, rewrites imports and records what
-it did in `vendor.lock`. Check `vendor.yaml`, `vendor.lock` and
+`dart run vendor` copies the packages, rewrites imports and records what it
+did in `vendor.lock`. Check `vendor.yaml`, `vendor.lock` and
 `lib/src/third_party/` into version control.
+
+`dart run vendor` never edits `pubspec.yaml`: a package in `vendor.yaml` needs
+each of its dependencies either vendored and listed in its `import_rewrites`,
+or among the dependencies in `pubspec.yaml`. `vendor add` takes care of this.
 
 ## Commands
 
 | Command | Does |
 |---------|------|
+| `dart run vendor add <package>[:<version>]` | Adds a package to `vendor.yaml`, updates `pubspec.yaml`, then syncs. |
+| `dart run vendor remove <name>` | Removes a package from `vendor.yaml`, deletes its folder and patches, reverses the rewrites and adds the package back to `pubspec.yaml`, unless it is there already. |
+| `dart run vendor upgrade <name> [<version>]` | Changes the version in `vendor.yaml`, or moves a git source to the newest commit, then syncs. |
 | `dart run vendor sync` | Makes the vendored folders what `vendor.yaml` asks for. This is the default command. |
 | `dart run vendor verify` | Checks that the vendored folders are what `vendor.yaml` asks for, without changing anything. For continuous integration. |
 | `dart run vendor status` | Shows what is out of date, edited, or missing a dependency. |
