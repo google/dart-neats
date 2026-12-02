@@ -83,6 +83,9 @@ vendored_dependencies:
       - CHANGELOG.md
       - lib/**
       - analysis_options.yaml
+    # Optional, patches applied to the vendored folder, in this order
+    patches:
+      - <slug>
 ```
 
 `dart run vendor` then copies the packages, rewrites imports and records what
@@ -97,10 +100,41 @@ it did in `vendor.lock`. Check `vendor.yaml`, `vendor.lock` and
 | `dart run vendor verify` | Checks that the vendored folders are what `vendor.yaml` asks for, without changing anything. For continuous integration. |
 | `dart run vendor status` | Shows what is out of date, edited, or missing a dependency. |
 
+| `dart run vendor patch new <name> <slug> [-m <text>]` | Captures the changes in a vendored folder as a new patch, after the last applied one. |
+| `dart run vendor patch fixup <name>` | Folds the changes in a vendored folder into the last applied patch. |
+| `dart run vendor patch pop <name>` | Un-applies the last applied patch. |
+| `dart run vendor patch push <name>` | Applies the next patch. |
+| `dart run vendor continue` | Continues `sync` or `patch push` after a conflict has been resolved. |
+| `dart run vendor abort` | Gives up `sync` or `patch push` after a conflict and restores the folder. |
+
 All commands take `--json`.
 
-`sync` refuses to touch a vendored folder with changes that `vendor.lock` does
-not describe. Pass `--force` to discard them.
+`sync` refuses to touch a vendored folder with changes that are not in a patch.
+Capture them with `patch new` or `patch fixup`, or pass `--force` to discard
+them.
+
+## Patches
+
+Edit the files in `lib/src/third_party/<name>/`, then capture the change:
+
+```console
+$ dart run vendor patch new pem fix-lowercase -m 'Accepts lowercase labels.'
+```
+
+This writes `lib/src/third_party/patch/pem-fix-lowercase.patch` and lists the
+patch in `vendor.yaml`. A patch file is the output of `git diff` for the
+vendored folder, with an optional description on top. Check the patch files
+into version control.
+
+The contents of a vendored folder are the vendored package with its patches
+applied in the order `vendor.yaml` lists them. To change a patch that is not
+the last one, `patch pop` until it is, edit, `patch fixup`, then `patch push`
+the rest.
+
+When the package below the patches changes, for example with a new `version`,
+`sync` merges every patch into the new package and rewrites the patch files.
+A patch that does not merge leaves conflict markers in the vendored folder:
+resolve them and run `dart run vendor continue`, or run `dart run vendor abort`.
 
 ## What vendoring does to a package
 
@@ -115,6 +149,10 @@ the root package:
    rewritten: imports of the package itself and those in `import_rewrites`,
  * Dart files get a `// @dart=` marker, depending on `language_version`,
  * Dart files are formatted with `dart format`.
+
+Patches apply to the result. A Dart SDK that formats code differently changes
+it: `verify` fails until `sync` has merged the patches into the newly formatted
+package.
 
 Text files are stored with LF line endings.
 
@@ -136,8 +174,9 @@ requires, `sync` and `verify` fail otherwise.
 
 ### vendor.lock
 
-`vendor.lock` holds the configuration that was applied and pins every source:
-the sha256 of the archive of a hosted package, the commit of a git repository.
+`vendor.lock` holds the configuration that was applied, the patches that are
+applied, and pins every source: the sha256 of the archive of a hosted package,
+the commit of a git repository.
 `verify` fetches the same source again when it is not cached under
 `.dart_tool/vendor/`, so the result does not depend on the machine.
 
@@ -145,7 +184,7 @@ A git `ref` that names a branch stays at the pinned commit until the entry in
 `vendor.yaml` changes. `git fetch` runs with your git configuration, so
 credential helpers and SSH keys work for private repositories.
 
-Only the folders named in `vendor.lock` belong to `package:vendor`. Other code
-in `lib/src/third_party/` is part of the root package: it is never overwritten,
-deleted or reformatted, and `import_rewrites` apply to its Dart files as they
-do to the other Dart files of the root package.
+Only the folders named in `vendor.lock` and `lib/src/third_party/patch/` belong
+to `package:vendor`. Other code in `lib/src/third_party/` is part of the root
+package: it is never overwritten, deleted or reformatted, and `import_rewrites`
+apply to its Dart files as they do to the other Dart files of the root package.

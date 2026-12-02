@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'dart:convert' show Utf8Decoder, utf8;
+import 'dart:convert' show Utf8Decoder, latin1, utf8;
 import 'dart:io' show Process;
 
 /// Outcome of a process started with [runProcess].
@@ -27,14 +27,18 @@ final class ProcessOutput {
 /// Runs [executable] with [arguments] and waits for it to exit.
 ///
 /// The process gets exactly the variables in [environment]. When [stdin] is
-/// given it is written to the standard input of the process. Output is decoded
-/// as UTF-8.
+/// given it is written to the standard input of the process. Input and output
+/// are UTF-8.
+///
+/// With [binary], [stdin] and the standard output are strings with one
+/// character for each byte instead, for data that need not be UTF-8.
 Future<ProcessOutput> runProcess(
   String executable,
   List<String> arguments, {
   required String workingDirectory,
   required Map<String, String> environment,
   String? stdin,
+  bool binary = false,
 }) async {
   final process = await Process.start(
     executable,
@@ -44,10 +48,12 @@ Future<ProcessOutput> runProcess(
     includeParentEnvironment: false,
   );
   const decoder = Utf8Decoder(allowMalformed: true);
-  final stdout = process.stdout.transform(decoder).join();
+  final stdout = process.stdout
+      .transform(binary ? latin1.decoder : decoder)
+      .join();
   final stderr = process.stderr.transform(decoder).join();
   if (stdin != null) {
-    process.stdin.add(utf8.encode(stdin));
+    process.stdin.add(binary ? latin1.encode(stdin) : utf8.encode(stdin));
   }
   // The process may exit without reading its input.
   await process.stdin.close().catchError((_) {});

@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'dart:convert' show LineSplitter;
 import 'dart:io' show Directory, File, Platform, ProcessException;
 
 import 'package:path/path.dart' as p;
@@ -117,19 +118,22 @@ final class Git {
   /// not a repository. Left to search, `git` uses a repository it finds in a
   /// folder above instead.
   ///
-  /// With [remote], `git` runs with the configuration of the user.
+  /// With [binary], [stdin] and the output are strings with one character for
+  /// each byte. With [remote], `git` runs with the configuration of the user.
   ///
   /// Throws [GitException] when the exit code is not zero.
   Future<String> run(
     List<String> arguments, {
     required String workingDirectory,
     String? stdin,
+    bool binary = false,
     bool remote = false,
   }) async {
     final result = await tryRun(
       arguments,
       workingDirectory: workingDirectory,
       stdin: stdin,
+      binary: binary,
       remote: remote,
     );
     if (result.exitCode != 0) {
@@ -148,6 +152,7 @@ final class Git {
     List<String> arguments, {
     required String workingDirectory,
     String? stdin,
+    bool binary = false,
     bool remote = false,
   }) async {
     try {
@@ -174,6 +179,7 @@ final class Git {
           'GIT_WORK_TREE': p.absolute(workingDirectory),
         },
         stdin: stdin,
+        binary: binary,
       );
     } on ProcessException catch (e) {
       throw VendorFailure(
@@ -295,8 +301,16 @@ final class Repository {
     return Repository._(git, folder);
   }
 
-  Future<String> _git(List<String> arguments, {String? stdin}) =>
-      git.run(arguments, workingDirectory: folder, stdin: stdin);
+  Future<String> _git(
+    List<String> arguments, {
+    String? stdin,
+    bool binary = false,
+  }) => git.run(
+    arguments,
+    workingDirectory: folder,
+    stdin: stdin,
+    binary: binary,
+  );
 
   /// Stores the index as a tree and returns its id.
   ///
@@ -390,12 +404,18 @@ final class Repository {
 
   /// Returns the contents of the file at [path] in [tree], or `null` if there
   /// is no such file.
-  Future<String?> readFile(String tree, String path) async {
-    final result = await git.tryRun([
-      'cat-file',
-      'blob',
-      '$tree:$path',
-    ], workingDirectory: folder);
+  ///
+  /// With [binary] the contents have one character for each byte.
+  Future<String?> readFile(
+    String tree,
+    String path, {
+    bool binary = false,
+  }) async {
+    final result = await git.tryRun(
+      ['cat-file', 'blob', '$tree:$path'],
+      workingDirectory: folder,
+      binary: binary,
+    );
     return result.exitCode == 0 ? result.stdout : null;
   }
 
@@ -470,6 +490,114 @@ final class Repository {
     workingDirectory: folder,
     remote: true,
   );
+
+  /// Lists the commits from the first ancestor of [head] to [head] itself.
+  ///
+  /// The history must be linear.
+  Future<List<({String commit, String tree, String subject})>> history(
+    String head,
+  ) async {
+    final output = await _git([
+      'log',
+      '--reverse',
+      '--format=%H%x09%T%x09%s',
+      head,
+    ]);
+    return [
+      for (final line in const LineSplitter().convert(output))
+        if (line.split('\t') case [final commit, final tree, ...final subject])
+          (commit: commit, tree: tree, subject: subject.join('\t')),
+    ];
+  }
+
+  /// Returns the difference between the trees [from] and [to] as a patch.
+  ///
+  /// The patch is the output of `git diff` with full object ids, binary
+  /// patches and without rename detection. It is empty when the trees are
+  /// equal.
+  ///
+  /// The patch has one character for each byte of the output, the lines of a
+  /// file in it need not be UTF-8.
+  Future<String> diff(String from, String to) => _git([
+    'diff',
+    '--binary',
+    '--full-index',
+    '--no-renames',
+    from,
+    to,
+  ], binary: true);
+
+  /// Applies the patch [diff] to [tree] and returns the id of the resulting
+  /// tree, or `null` if the patch does not apply exactly.
+  ///
+  /// The patch has one character for each byte, like the output of
+  /// [Repository.diff].
+  ///
+  /// With [reverse] the patch is un-applied.
+  Future<String?> apply(
+    String tree,
+    String diff, {
+    bool reverse = false,
+  }) async {
+    if (diff.trim().isEmpty) {
+      return tree;
+    }
+    await _git(['read-tree', tree]);
+    final result = await git.tryRun(
+      ['apply', '--cached', if (reverse) '--reverse', '-'],
+      workingDirectory: folder,
+      stdin: diff,
+      binary: true,
+    );
+    if (result.exitCode != 0) {
+      return null;
+    }
+    return await _writeTree();
+  }
+
+  /// Applies the change that [commit] makes to its parent on top of the
+  /// commit [onto], with a three-way merge.
+  ///
+  /// Returns the resulting tree. When the merge has conflicts, `conflicts`
+  /// lists the files concerned and the tree holds them with conflict markers.
+  ///
+  /// This uses the working tree of the repository.
+  Future<({String tree, List<String> conflicts})> cherryPick(
+    String commit, {
+    required String onto,
+  }) async {
+    // The index may hold the files of a folder. From an empty one, every
+    // file of [onto] is written to the working tree.
+    await _git(['read-tree', '--empty']);
+    await _git(['checkout', '--quiet', '--force', '--detach', onto]);
+    await _git(['clean', '--quiet', '--force', '-d', '-x']);
+    final arguments = ['cherry-pick', '--no-commit', '--allow-empty', commit];
+    final result = await git.tryRun(arguments, workingDirectory: folder);
+    try {
+      var conflicts = const <String>[];
+      if (result.exitCode != 0) {
+        final unmerged = await _git([
+          'diff',
+          '--name-only',
+          '--diff-filter=U',
+          '-z',
+        ]);
+        conflicts = unmerged.split('\x00').where((f) => f.isNotEmpty).toList();
+        if (conflicts.isEmpty) {
+          throw GitException(
+            arguments,
+            result.exitCode,
+            result.stdout,
+            result.stderr,
+          );
+        }
+        await _git(['add', '--all', '--force', '.']);
+      }
+      return (tree: await _writeTree(), conflicts: conflicts);
+    } finally {
+      await _git(['reset', '--quiet', '--hard']);
+    }
+  }
 
   /// Lists the files that differ between the trees [from] and [to].
   Future<List<FileChange>> changes(String from, String to) async {

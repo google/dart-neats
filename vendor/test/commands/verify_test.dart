@@ -78,7 +78,10 @@ vendored_dependencies:
 
     final problem = (await problems()).single;
     expect(problem.name, 'foo');
-    expect(problem.message, contains('is not what vendor.lock describes'));
+    expect(
+      problem.message,
+      contains('is not what vendor.lock and its patches describe'),
+    );
     expect(problem.files.map((f) => '$f'), [
       'added extra.txt',
       'modified lib/foo.dart',

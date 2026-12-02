@@ -57,6 +57,7 @@ vendored_dependencies:
         {'name': 'foo', 'change': 'added'},
       ],
       'rewritten_files': <String>[],
+      'conflict': null,
     });
   });
 
@@ -70,6 +71,9 @@ vendored_dependencies:
         contains('sync'),
         contains('verify'),
         contains('status'),
+        contains('patch'),
+        contains('continue'),
+        contains('abort'),
       ),
     );
     await d.nothing('app/vendor.lock').validate();
@@ -135,9 +139,12 @@ vendored_dependencies:
           'package': 'foo',
           'state': 'notVendored',
           'edited_files': <Object?>[],
+          'patches': <Object?>[],
+          'unlisted_patches': <Object?>[],
           'missing_dependencies': <Object?>[],
         },
       ],
+      'conflict': null,
     });
   });
 

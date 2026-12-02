@@ -26,6 +26,9 @@ sealed class Result {
         'sync' => SyncResult.fromJson(json),
         'verify' => VerifyResult.fromJson(json),
         'status' => StatusResult.fromJson(json),
+        'patch' => PatchResult.fromJson(json),
+        'patch_list' => PatchListResult.fromJson(json),
+        'abort' => AbortResult.fromJson(json),
         final other => throw FormatException('Unknown result "$other"'),
       };
 
@@ -41,7 +44,16 @@ final class SyncResult extends Result {
   /// root package.
   final List<String> rewrittenFiles;
 
-  const SyncResult({required this.packages, required this.rewrittenFiles});
+  /// The conflict that sync stopped on, if any.
+  ///
+  /// The packages after the one with the conflict have not been synced.
+  final Conflict? conflict;
+
+  const SyncResult({
+    required this.packages,
+    required this.rewrittenFiles,
+    this.conflict,
+  });
 
   factory SyncResult.fromJson(Map<String, Object?> json) => SyncResult(
     packages: [
@@ -49,6 +61,7 @@ final class SyncResult extends Result {
         PackageChange.fromJson(package as Map<String, Object?>),
     ],
     rewrittenFiles: (json['rewritten_files'] as List<Object?>).cast(),
+    conflict: Conflict.fromJsonOrNull(json['conflict']),
   );
 
   @override
@@ -56,7 +69,159 @@ final class SyncResult extends Result {
     'result': 'sync',
     'packages': [for (final package in packages) package.toJson()],
     'rewritten_files': rewrittenFiles,
+    'conflict': conflict?.toJson(),
   };
+}
+
+/// A patch that did not apply to a vendored folder.
+///
+/// The folder holds the files with conflict markers until the conflict is
+/// resolved and `vendor continue` runs, or `vendor abort` restores it.
+final class Conflict {
+  /// Name of the vendored folder.
+  final String name;
+
+  /// Name of the patch.
+  final String patch;
+
+  /// Files with conflicts, relative to the vendored folder.
+  final List<String> files;
+
+  const Conflict({
+    required this.name,
+    required this.patch,
+    required this.files,
+  });
+
+  factory Conflict.fromJson(Map<String, Object?> json) => Conflict(
+    name: json['name'] as String,
+    patch: json['patch'] as String,
+    files: (json['files'] as List<Object?>).cast(),
+  );
+
+  /// Parses the output of [toJson], or returns `null` for `null`.
+  static Conflict? fromJsonOrNull(Object? json) =>
+      json == null ? null : Conflict.fromJson(json as Map<String, Object?>);
+
+  Map<String, Object?> toJson() => {
+    'name': name,
+    'patch': patch,
+    'files': files,
+  };
+}
+
+/// Outcome of the `vendor patch` commands.
+final class PatchResult extends Result {
+  /// Name of the vendored folder.
+  final String name;
+
+  /// Names of the patches that are applied now, in order.
+  final List<String> applied;
+
+  /// The conflict that `patch push` stopped on, if any.
+  final Conflict? conflict;
+
+  const PatchResult({required this.name, required this.applied, this.conflict});
+
+  factory PatchResult.fromJson(Map<String, Object?> json) => PatchResult(
+    name: json['name'] as String,
+    applied: (json['applied'] as List<Object?>).cast(),
+    conflict: Conflict.fromJsonOrNull(json['conflict']),
+  );
+
+  @override
+  Map<String, Object?> toJson() => {
+    'result': 'patch',
+    'name': name,
+    'applied': applied,
+    'conflict': conflict?.toJson(),
+  };
+}
+
+/// Outcome of `vendor patch list`.
+final class PatchListResult extends Result {
+  /// Name of the vendored folder.
+  final String name;
+
+  /// The patches that `vendor.yaml` lists for the folder, in order.
+  final List<ListedPatch> patches;
+
+  const PatchListResult({required this.name, required this.patches});
+
+  factory PatchListResult.fromJson(Map<String, Object?> json) =>
+      PatchListResult(
+        name: json['name'] as String,
+        patches: [
+          for (final patch in json['patches'] as List<Object?>)
+            ListedPatch.fromJson(patch as Map<String, Object?>),
+        ],
+      );
+
+  @override
+  Map<String, Object?> toJson() => {
+    'result': 'patch_list',
+    'name': name,
+    'patches': [for (final patch in patches) patch.toJson()],
+  };
+}
+
+/// A patch of a vendored folder, part of [PatchListResult] and
+/// [PackageStatus].
+final class ListedPatch {
+  /// Name of the patch.
+  final String slug;
+
+  final PatchState state;
+
+  /// First line of the description in the patch file, empty if it has none.
+  final String summary;
+
+  const ListedPatch({
+    required this.slug,
+    required this.state,
+    required this.summary,
+  });
+
+  factory ListedPatch.fromJson(Map<String, Object?> json) => ListedPatch(
+    slug: json['slug'] as String,
+    state: PatchState.fromJson(json['state'] as String),
+    summary: json['summary'] as String,
+  );
+
+  Map<String, Object?> toJson() => {
+    'slug': slug,
+    'state': state.toJson(),
+    'summary': summary,
+  };
+}
+
+/// Whether a patch is part of what a vendored folder holds.
+enum PatchState {
+  applied,
+
+  /// A command stopped on the patch, the folder holds its conflicts until
+  /// `vendor continue` or `vendor abort`.
+  conflict,
+
+  unapplied;
+
+  static PatchState fromJson(String json) => values.byName(json);
+
+  String toJson() => name;
+}
+
+/// Outcome of `vendor abort`.
+final class AbortResult extends Result {
+  /// Name of the vendored folder that was restored.
+  final String name;
+
+  const AbortResult(this.name);
+
+  factory AbortResult.fromJson(Map<String, Object?> json) =>
+      AbortResult(json['name'] as String);
+
+  @override
+  Map<String, Object?> toJson() => {'result': 'abort', 'name': name};
 }
 
 /// What `vendor sync` did to the folder of a vendored package.
@@ -160,19 +325,25 @@ final class Problem {
 final class StatusResult extends Result {
   final List<PackageStatus> packages;
 
-  const StatusResult({required this.packages});
+  /// The conflict that a command stopped on and that is waiting for
+  /// `vendor continue` or `vendor abort`, if any.
+  final Conflict? conflict;
+
+  const StatusResult({required this.packages, this.conflict});
 
   factory StatusResult.fromJson(Map<String, Object?> json) => StatusResult(
     packages: [
       for (final package in json['packages'] as List<Object?>)
         PackageStatus.fromJson(package as Map<String, Object?>),
     ],
+    conflict: Conflict.fromJsonOrNull(json['conflict']),
   );
 
   @override
   Map<String, Object?> toJson() => {
     'result': 'status',
     'packages': [for (final package in packages) package.toJson()],
+    'conflict': conflict?.toJson(),
   };
 }
 
@@ -206,9 +377,14 @@ final class PackageStatus {
 
   final PackageState state;
 
-  /// Files in the vendored folder that differ from what `vendor.lock`
-  /// describes.
+  /// Files in the vendored folder with changes that are not in a patch.
   final List<FileChange> editedFiles;
+
+  /// The patches that `vendor.yaml` lists for the folder, in order.
+  final List<ListedPatch> patches;
+
+  /// Names of the patch files that `vendor.yaml` does not list.
+  final List<String> unlistedPatches;
 
   /// Dependencies of the package that are neither rewritten to a vendored
   /// package nor dependencies of the root package.
@@ -219,6 +395,8 @@ final class PackageStatus {
     required this.package,
     required this.state,
     this.editedFiles = const [],
+    this.patches = const [],
+    this.unlistedPatches = const [],
     this.missingDependencies = const [],
   });
 
@@ -230,6 +408,11 @@ final class PackageStatus {
       for (final file in json['edited_files'] as List<Object?>)
         FileChange.fromJson(file as Map<String, Object?>),
     ],
+    patches: [
+      for (final patch in json['patches'] as List<Object?>)
+        ListedPatch.fromJson(patch as Map<String, Object?>),
+    ],
+    unlistedPatches: (json['unlisted_patches'] as List<Object?>).cast(),
     missingDependencies: (json['missing_dependencies'] as List<Object?>).cast(),
   );
 
@@ -238,6 +421,8 @@ final class PackageStatus {
     'package': package,
     'state': state.toJson(),
     'edited_files': [for (final file in editedFiles) file.toJson()],
+    'patches': [for (final patch in patches) patch.toJson()],
+    'unlisted_patches': unlistedPatches,
     'missing_dependencies': missingDependencies,
   };
 }

@@ -108,6 +108,7 @@ vendored_dependencies:
       - CHANGELOG.md
       - lib/**
       - analysis_options.yaml
+    patches: []
 '''),
       d.dir('lib', [
         d.file(
@@ -180,7 +181,7 @@ void foo() {
     expect(
       refused.err,
       allOf(
-        contains('lib/src/third_party/foo has changes'),
+        contains('lib/src/third_party/foo has changes that are not in a patch'),
         contains('modified lib/src/a.dart'),
         contains('added lib/extra.dart'),
         contains('deleted LICENSE'),

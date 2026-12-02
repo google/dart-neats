@@ -116,6 +116,7 @@ vendored_dependencies:
       (await project.run(['status'])).out,
       allOf(
         contains('foo (package foo): up to date'),
+        contains('  changes that are not in a patch:'),
         contains('    modified lib/foo.dart'),
         contains('    added lib/new.dart'),
       ),

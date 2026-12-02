@@ -60,11 +60,7 @@ vendored_dependencies:
   Future<SyncResult> sync() async =>
       await project.runJson(['sync']) as SyncResult;
 
-  Future<VerifyResult> verify() async {
-    final result = await project.run(['verify', '--json']);
-    return await project.runJson(['verify'], exitCode: result.exitCode)
-        as VerifyResult;
-  }
+  Future<List<Problem>> verify() => project.verify();
 
   test('vendors a package from a git repository', () async {
     expect((await sync()).packages.single, isA<PackageAdded>());
@@ -93,7 +89,7 @@ vendored_dependencies:
         ),
       ]),
     ]).validate();
-    expect((await verify()).problems, isEmpty);
+    expect((await verify()), isEmpty);
   });
 
   test('stays at the pinned commit until the ref changes', () async {
@@ -104,19 +100,16 @@ vendored_dependencies:
     await upstream.run(['tag', 'v2']);
 
     expect((await sync()).packages.single, isA<PackageUnchanged>());
-    expect((await verify()).problems, isEmpty);
+    expect((await verify()), isEmpty);
     expect(project.read('vendor.lock'), contains('commit: $first'));
 
     // Without the scratch repository the pinned commit is fetched again.
     Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-    expect((await verify()).problems, isEmpty);
+    expect((await verify()), isEmpty);
     expect((await sync()).packages.single, isA<PackageUnchanged>());
 
     project.write('vendor.yaml', vendorYaml(ref: 'v2'));
-    expect(
-      (await verify()).problems.single.message,
-      contains('For foo, git is'),
-    );
+    expect((await verify()).single.message, contains('For foo, git is'));
     expect((await sync()).packages.single, isA<PackageUpdated>());
     expect(
       project.read('vendor.lock'),
@@ -144,10 +137,10 @@ vendored_dependencies:
       Link(d.path('app/lib/src/third_party/foo/LICENSE')).existsSync(),
       isFalse,
     );
-    expect((await verify()).problems, isEmpty);
+    expect((await verify()), isEmpty);
 
     Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-    expect((await verify()).problems, isEmpty);
+    expect((await verify()), isEmpty);
   });
 
   test('refuses a symbolic link that does not lead to a file', () async {

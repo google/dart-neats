@@ -1,0 +1,96 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import 'package:test/test.dart';
+import 'package:test_descriptor/test_descriptor.dart' as d;
+import 'package:vendor/src/config_editor.dart';
+
+import 'test_project.dart';
+
+void main() {
+  late TestProject project;
+
+  setUp(() async => project = await TestProject.start());
+
+  /// Applies [edit] to a `vendor.yaml` with [yaml] and returns the result.
+  Future<String> edit(String yaml, void Function(ConfigEditor) edit) async {
+    await d.dir('app', [d.file('vendor.yaml', yaml)]).create();
+    final editor = ConfigEditor.read(project.context);
+    edit(editor);
+    editor.save();
+    return project.read('vendor.yaml');
+  }
+
+  group('insertPatch()', () {
+    test('creates the list of patches', () async {
+      expect(
+        await edit('''
+vendored_dependencies:
+  # Vendored for a fix.
+  foo:
+    version: 1.0.0
+    package: foo
+  bar: {package: bar, version: 1.0.0}
+''', (editor) => editor.insertPatch('foo', 0, 'fix')),
+        '''
+vendored_dependencies:
+  # Vendored for a fix.
+  foo:
+    version: 1.0.0
+    package: foo
+    patches:
+      - fix
+  bar: {package: bar, version: 1.0.0}
+''',
+      );
+    });
+
+    test('inserts into the list of patches', () async {
+      const yaml = '''
+vendored_dependencies:
+  foo:
+    package: foo
+    version: 1.0.0
+    patches:
+      - a # first
+      - c
+''';
+      expect(
+        await edit(yaml, (editor) => editor.insertPatch('foo', 1, 'b')),
+        yaml.replaceFirst('      - c\n', '      - b\n      - c\n'),
+      );
+      expect(
+        await edit(yaml, (editor) => editor.insertPatch('foo', 2, 'd')),
+        '$yaml      - d\n',
+      );
+      expect(
+        await edit(yaml, (editor) => editor.insertPatch('foo', 0, 'z')),
+        yaml.replaceFirst('      - a', '      - z\n      - a'),
+      );
+    });
+
+    test('inserts into an empty list of patches', () async {
+      expect(
+        await edit('''
+vendored_dependencies:
+  foo:
+    package: foo
+    version: 1.0.0
+    patches: []
+''', (editor) => editor.insertPatch('foo', 0, 'fix')),
+        contains('    patches: [fix]\n'),
+      );
+    });
+  });
+}

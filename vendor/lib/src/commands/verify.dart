@@ -14,21 +14,35 @@
 
 import '../context.dart';
 import '../exceptions.dart';
+import '../operation.dart';
+import '../patch_file.dart';
 import '../project.dart';
 import '../result.dart';
 
 /// Checks that the vendored folders are what `vendor.yaml` asks for.
 ///
 /// Nothing in the root package is changed. Every vendored folder is built
-/// again from `vendor.lock` and compared with the files on disk, which fetches
-/// packages that are not in the scratch repositories under `.dart_tool/`.
+/// again from `vendor.lock` and the patch files, and compared with the files
+/// on disk. This fetches packages that are not in the scratch repositories
+/// under `.dart_tool/`.
 ///
 /// Throws [VendorFailure] if the configuration cannot be read.
 Future<VerifyResult> verify(VendorContext ctx) async {
-  final project = Project.load(ctx);
+  final project = Project.load(ctx, duringOperation: true);
   final config = project.config;
   final lock = project.lock;
   final problems = <Problem>[];
+
+  final operation = Operation.read(ctx);
+  if (operation != null) {
+    problems.add(
+      Problem(
+        'The command "${operation.command}" stopped on a conflict in '
+        '$thirdPartyFolder/${operation.name}.',
+        name: operation.name,
+      ),
+    );
+  }
 
   if (lock.rootPackage != project.root.name) {
     problems.add(
@@ -64,12 +78,31 @@ Future<VerifyResult> verify(VendorContext ctx) async {
     }
     try {
       final repository = await project.repository(name);
-      final (tree, _) = await project.buildBase(
+      final (base, _) = await project.buildBase(
         repository,
         name,
         locked.config,
         pin: locked.source,
       );
+      String? tree = base;
+      for (final slug in locked.patches) {
+        final file = PatchFile.read(ctx, name, slug);
+        tree = await file?.applyTo(repository, tree!);
+        if (tree == null) {
+          problems.add(
+            Problem(
+              file == null
+                  ? 'Patch $slug of $name has no file ${patchPath(name, slug)}.'
+                  : 'Patch $slug of $name does not apply.',
+              name: name,
+            ),
+          );
+          break;
+        }
+      }
+      if (tree == null) {
+        continue;
+      }
       final disk = await project.diskTree(repository, name);
       if (disk == null) {
         problems.add(
@@ -78,7 +111,8 @@ Future<VerifyResult> verify(VendorContext ctx) async {
       } else if (disk != tree) {
         problems.add(
           Problem(
-            '$thirdPartyFolder/$name is not what vendor.lock describes.',
+            '$thirdPartyFolder/$name is not what vendor.lock and its patches '
+            'describe.',
             name: name,
             files: await repository.changes(tree, disk),
           ),

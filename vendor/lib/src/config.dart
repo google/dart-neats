@@ -32,6 +32,10 @@ const defaultInclude = [
 const reservedNames = {'patch'};
 
 final _namePattern = RegExp(r'^[a-z_][a-z0-9_]*$');
+final _slugPattern = RegExp(r'^[a-z0-9_-]+$');
+
+/// Whether [slug] can be the name of a patch.
+bool isValidSlug(String slug) => _slugPattern.hasMatch(slug);
 
 /// Whether [name] can be the name of a package or of a vendored folder.
 bool isValidName(String name) => _namePattern.hasMatch(name);
@@ -61,6 +65,30 @@ String readPackageName(YamlReader reader) {
     );
   }
   return package;
+}
+
+/// Reads the names of the patches of an entry from [reader].
+///
+/// Throws [FormatException] if one of them cannot be the name of a patch, or
+/// is listed more than once.
+List<String> readPatches(YamlReader reader) {
+  final patches = reader.stringList('patches') ?? const <String>[];
+  for (final slug in patches) {
+    if (!isValidSlug(slug)) {
+      throw SourceSpanFormatException(
+        '"$slug" cannot be the name of a patch, use lowercase letters, '
+        'digits, "-" and "_"',
+        reader.spanOf('patches'),
+      );
+    }
+  }
+  if (patches.toSet().length != patches.length) {
+    throw SourceSpanFormatException(
+      'A patch is listed more than once',
+      reader.spanOf('patches'),
+    );
+  }
+  return patches;
 }
 
 /// What the vendored packages should be, as written in `vendor.yaml`.
@@ -170,12 +198,16 @@ final class VendoredDependency {
   /// Glob patterns for the files to copy, relative to the package root.
   final List<String> include;
 
+  /// Names of the patches for the vendored folder, in the order they apply.
+  final List<String> patches;
+
   VendoredDependency({
     required this.package,
     required this.source,
     this.languageVersion = const InheritLanguageVersion(),
     this.importRewrites = const {},
     this.include = defaultInclude,
+    this.patches = const [],
   });
 
   factory VendoredDependency._read(YamlReader reader) {
@@ -186,6 +218,7 @@ final class VendoredDependency {
       languageVersion: LanguageVersion._read(reader),
       importRewrites: reader.stringMap('import_rewrites'),
       include: reader.globList('include') ?? defaultInclude,
+      patches: readPatches(reader),
     );
     reader.done();
     return dependency;
@@ -198,6 +231,7 @@ final class VendoredDependency {
       'language_version': languageVersion.toJson(),
     'import_rewrites': importRewrites,
     'include': include,
+    'patches': patches,
   };
 }
 

@@ -14,6 +14,7 @@
 
 import 'dart:convert' show JsonEncoder;
 import 'dart:io' as io;
+import 'dart:math' show max;
 
 import 'package:args/args.dart' show ArgResults;
 import 'package:args/command_runner.dart';
@@ -21,6 +22,8 @@ import 'package:http/http.dart' as http;
 import 'package:io/ansi.dart' as ansi;
 import 'package:package_config/package_config.dart' show findPackageConfig;
 
+import 'commands/patch.dart';
+import 'commands/resume.dart';
 import 'commands/status.dart';
 import 'commands/sync.dart';
 import 'commands/verify.dart';
@@ -74,6 +77,9 @@ final class _VendorCommandRunner extends CommandRunner<int> {
     addCommand(_SyncCommand());
     addCommand(_VerifyCommand());
     addCommand(_StatusCommand());
+    addCommand(_PatchCommand());
+    addCommand(_ContinueCommand());
+    addCommand(_AbortCommand());
   }
 
   @override
@@ -137,6 +143,7 @@ abstract class _VendorCommand extends Command<int> {
       }
       return switch (result) {
         VerifyResult(:final problems) when problems.isNotEmpty => 1,
+        SyncResult(conflict: _?) || PatchResult(conflict: _?) => 1,
         _ => ExitCode.success.code,
       };
     } finally {
@@ -233,11 +240,170 @@ final class _StatusCommand extends _VendorCommand {
   Future<Result> execute(VendorContext ctx) => status(ctx);
 }
 
+final class _PatchCommand extends Command<int> {
+  _PatchCommand() {
+    addSubcommand(_PatchListCommand());
+    addSubcommand(_PatchNewCommand());
+    addSubcommand(_PatchFixupCommand());
+    addSubcommand(_PatchPopCommand());
+    addSubcommand(_PatchPushCommand());
+  }
+
+  @override
+  String get name => 'patch';
+
+  @override
+  String get description => 'Work with the patches of a vendored package.';
+
+  @override
+  void printUsage() => (runner as _VendorCommandRunner).out.writeln(usage);
+}
+
+/// A command whose arguments start with the name of a vendored folder.
+abstract class _PackageCommand extends _VendorCommand {
+  /// What follows the name of the vendored folder in [invocation].
+  String get otherArguments => '';
+
+  @override
+  String get invocation => super.invocation.replaceFirst(
+    '[arguments]',
+    '<name>$otherArguments [arguments]',
+  );
+
+  /// The positional arguments, of which there must be [count].
+  List<String> positional(int count) {
+    final rest = argResults!.rest;
+    if (rest.length != count) {
+      usageException('Expected $count arguments and got ${rest.length}.');
+    }
+    return rest;
+  }
+}
+
+final class _PatchListCommand extends _PackageCommand {
+  @override
+  String get name => 'list';
+
+  @override
+  String get description =>
+      'List the patches of a vendored folder in the order they apply.';
+
+  @override
+  Future<Result> execute(VendorContext ctx) =>
+      patchList(ctx, positional(1).single);
+}
+
+final class _PatchNewCommand extends _PackageCommand {
+  _PatchNewCommand() {
+    argParser.addOption(
+      'message',
+      abbr: 'm',
+      help: 'Description to put at the top of the patch file.',
+      valueHelp: 'text',
+    );
+  }
+
+  @override
+  String get name => 'new';
+
+  @override
+  String get otherArguments => ' <slug>';
+
+  @override
+  String get description =>
+      'Capture the changes in a vendored folder that are not in a patch as '
+      'a new patch.\n\n'
+      'The patch <slug> is written to '
+      'lib/src/third_party/patch/<name>-<slug>.patch and added to '
+      'vendor.yaml after the last applied patch.';
+
+  @override
+  Future<Result> execute(VendorContext ctx) {
+    final [name, slug] = positional(2);
+    return patchNew(
+      ctx,
+      name,
+      slug,
+      description: argResults!.option('message'),
+    );
+  }
+}
+
+final class _PatchFixupCommand extends _PackageCommand {
+  @override
+  String get name => 'fixup';
+
+  @override
+  String get description =>
+      'Fold the changes in a vendored folder that are not in a patch into '
+      'the last applied patch.';
+
+  @override
+  Future<Result> execute(VendorContext ctx) =>
+      patchFixup(ctx, positional(1).single);
+}
+
+final class _PatchPopCommand extends _PackageCommand {
+  @override
+  String get name => 'pop';
+
+  @override
+  String get description =>
+      'Un-apply the last applied patch of a vendored folder.\n\n'
+      'The patch stays in vendor.yaml, and vendor.lock records that it is '
+      'not applied.';
+
+  @override
+  Future<Result> execute(VendorContext ctx) =>
+      patchPop(ctx, positional(1).single);
+}
+
+final class _PatchPushCommand extends _PackageCommand {
+  @override
+  String get name => 'push';
+
+  @override
+  String get description =>
+      'Apply the next patch of a vendored folder.\n\n'
+      'Stops when the patch has conflicts: resolve them in the vendored '
+      'folder and run "continue", or run "abort".';
+
+  @override
+  Future<Result> execute(VendorContext ctx) =>
+      patchPush(ctx, positional(1).single);
+}
+
+final class _ContinueCommand extends _VendorCommand {
+  @override
+  String get name => 'continue';
+
+  @override
+  String get description =>
+      'Continue the command that stopped on a conflict, after resolving it '
+      'in the vendored folder.';
+
+  @override
+  Future<Result> execute(VendorContext ctx) => continueOperation(ctx);
+}
+
+final class _AbortCommand extends _VendorCommand {
+  @override
+  String get name => 'abort';
+
+  @override
+  String get description =>
+      'Give up the command that stopped on a conflict and restore the '
+      'vendored folder.';
+
+  @override
+  Future<Result> execute(VendorContext ctx) => abortOperation(ctx);
+}
+
 /// Describes [result] for a person.
 String _describe(Result result) {
   final buffer = StringBuffer();
   switch (result) {
-    case SyncResult(:final packages, :final rewrittenFiles):
+    case SyncResult(:final packages, :final rewrittenFiles, :final conflict):
       for (final package in packages) {
         switch (package) {
           case PackageAdded(:final name):
@@ -253,7 +419,9 @@ String _describe(Result result) {
       for (final file in rewrittenFiles) {
         buffer.writeln('Rewrote imports in $file');
       }
-      if (buffer.isEmpty) {
+      if (conflict != null) {
+        _describeConflict(buffer, conflict);
+      } else if (buffer.isEmpty) {
         buffer.writeln('Vendored packages are up to date.');
       }
     case VerifyResult(:final problems):
@@ -266,7 +434,7 @@ String _describe(Result result) {
             ? 'Vendored packages are up to date.'
             : 'Run `dart run vendor sync` to update the vendored packages.',
       );
-    case StatusResult(:final packages):
+    case StatusResult(:final packages, :final conflict):
       for (final package in packages) {
         buffer.writeln(
           '${package.name} (package ${package.package}): '
@@ -277,8 +445,15 @@ String _describe(Result result) {
             PackageState.removed => 'not in vendor.yaml, run sync',
           }}',
         );
+        _describePatches(buffer, package.patches, indent: '  ');
+        if (package.unlistedPatches.isNotEmpty) {
+          buffer.writeln(
+            '  patch files that are not in vendor.yaml: '
+            '${package.unlistedPatches.join(', ')}',
+          );
+        }
         if (package.editedFiles.isNotEmpty) {
-          buffer.writeln('  changes that vendor.lock does not describe:');
+          buffer.writeln('  changes that are not in a patch:');
           _describeFiles(buffer, package.editedFiles, indent: '    ');
         }
         for (final dependency in package.missingDependencies) {
@@ -291,8 +466,45 @@ String _describe(Result result) {
       if (packages.isEmpty) {
         buffer.writeln('No vendored packages.');
       }
+      if (packages.any((package) => package.patches.isNotEmpty)) {
+        buffer.writeln(_patchLegend);
+      }
+      if (conflict != null) {
+        _describeConflict(buffer, conflict);
+      }
+    case PatchResult(:final name, :final applied, :final conflict):
+      buffer.writeln(
+        applied.isEmpty
+            ? 'No patch of $name is applied.'
+            : 'Applied patches of $name: ${applied.join(', ')}',
+      );
+      if (conflict != null) {
+        _describeConflict(buffer, conflict);
+      }
+    case PatchListResult(:final name, :final patches):
+      if (patches.isEmpty) {
+        buffer.writeln('$name has no patches.');
+      } else {
+        _describePatches(buffer, patches);
+        buffer.writeln(_patchLegend);
+      }
+    case AbortResult(:final name):
+      buffer.writeln('Restored $thirdPartyFolder/$name');
   }
   return buffer.toString();
+}
+
+void _describeConflict(StringBuffer buffer, Conflict conflict) {
+  buffer.writeln(
+    'Patch ${conflict.patch} of ${conflict.name} has conflicts in:',
+  );
+  for (final file in conflict.files) {
+    buffer.writeln('  $thirdPartyFolder/${conflict.name}/$file');
+  }
+  buffer.writeln(
+    'Resolve them and run `dart run vendor continue`, or run '
+    '`dart run vendor abort`.',
+  );
 }
 
 void _describeFiles(
@@ -302,5 +514,31 @@ void _describeFiles(
 }) {
   for (final file in files) {
     buffer.writeln('$indent$file');
+  }
+}
+
+const _patchLegend = '(+ applied, - not applied, * has conflicts)';
+
+/// Writes a line for each of [patches]: a symbol for its state, its name and
+/// the first line of its description.
+void _describePatches(
+  StringBuffer buffer,
+  List<ListedPatch> patches, {
+  String indent = '',
+}) {
+  final width = patches.fold(
+    0,
+    (width, patch) => max(width, patch.slug.length),
+  );
+  for (final patch in patches) {
+    final symbol = switch (patch.state) {
+      PatchState.applied => '+',
+      PatchState.conflict => '*',
+      PatchState.unapplied => '-',
+    };
+    buffer.writeln(
+      '$indent$symbol ${patch.slug.padRight(width)}  ${patch.summary}'
+          .trimRight(),
+    );
   }
 }

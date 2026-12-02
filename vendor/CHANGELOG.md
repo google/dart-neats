@@ -11,8 +11,15 @@ run `dart run vendor`.
  * `dart run vendor` has commands: `sync` (the default), `verify` and `status`.
    All of them take `--json`. The `--dry-run` flag is gone, `status` and
    `verify` report what `sync` would change.
- * `sync` refuses to overwrite changes in a vendored folder that `vendor.lock`
-   does not describe, unless `--force` is given.
+ * Changes to vendored code are kept as patches: `patches` in `vendor.yaml`
+   lists them in order, the files are
+   `lib/src/third_party/patch/<name>-<slug>.patch`.
+ * `patch new`, `patch fixup`, `patch pop` and `patch push` create patches and
+   move through the stack of a vendored package.
+ * `sync` merges the patches when the vendored package below them changes, and
+   rewrites the patch files. `continue` and `abort` deal with conflicts.
+ * `sync` refuses to overwrite changes in a vendored folder that are not in a
+   patch, unless `--force` is given.
  * A vendored folder is built in `.dart_tool/vendor/` and renamed into place,
    a failure no longer leaves a folder half written.
  * Only folders named in `vendor.lock` are replaced or deleted, other code in

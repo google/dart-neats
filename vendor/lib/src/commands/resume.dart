@@ -1,0 +1,157 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import 'dart:convert' show LineSplitter, latin1;
+import 'dart:io' show Directory, File;
+
+import 'package:path/path.dart' as p;
+
+import '../context.dart';
+import '../exceptions.dart';
+import '../lock.dart';
+import '../operation.dart';
+import '../project.dart';
+import '../result.dart';
+import '../stack.dart';
+import 'patch.dart' show finishPatches;
+import 'sync.dart';
+
+/// Continues the command that stopped on a conflict, with the vendored folder
+/// as the resolution.
+///
+/// The files of the folder become the result of the patch that had conflicts,
+/// then the remaining patches are applied. A `sync` goes on with the packages
+/// that were not synced yet.
+///
+/// Returns a [SyncResult] or a [PatchResult], depending on the command that is
+/// continued. The result has a conflict when another patch does not apply.
+///
+/// Throws [VendorFailure] if no command is waiting, or a file that had
+/// conflicts still has conflict markers.
+Future<Result> continueOperation(VendorContext ctx) async {
+  final project = Project.load(ctx, duringOperation: true);
+  final operation = _requireOperation(ctx);
+  final name = operation.name;
+  final repository = await project.repository(name);
+  final disk = await project.diskTree(repository, name);
+  if (disk == null) {
+    throw VendorFailure(
+      ExitCode.data,
+      '$thirdPartyFolder/$name does not exist, run `dart run vendor abort`.',
+    );
+  }
+  for (final path in operation.files) {
+    final file = File(
+      p.joinAll([ctx.vendoredFolder(name), ...path.split('/')]),
+    );
+    if (file.existsSync() && _hasConflictMarkers(file)) {
+      throw VendorFailure(
+        ExitCode.data,
+        '$thirdPartyFolder/$name/$path still has conflict markers.',
+      );
+    }
+  }
+
+  final locked = LockedDependency.fromJson(operation.locked);
+  final applied = await repository.resolve(appliedRef);
+  final outcome = await project.applyPatches(
+    repository,
+    name,
+    await project.pushPatch(
+      repository,
+      await project.readStack(repository, operation.tip),
+      operation.conflict,
+      disk,
+    ),
+    operation.remaining,
+    old: applied == null ? null : await project.readStack(repository, applied),
+  );
+  Operation.clear(ctx);
+
+  if (operation.command == 'push') {
+    return await finishPatches(
+      project,
+      repository,
+      name,
+      outcome,
+      locked,
+      disk: disk,
+    );
+  }
+  switch (outcome) {
+    case StackConflict(:final slug, :final files):
+      await project.stopOnConflict(
+        repository,
+        name,
+        outcome,
+        locked,
+        command: 'sync',
+      );
+      return SyncResult(
+        packages: const [],
+        rewrittenFiles: const [],
+        conflict: Conflict(name: name, patch: slug, files: files),
+      );
+    case StackBuilt(:final stack):
+      await project.finishStack(repository, name, stack, locked, disk: disk);
+      final result = await sync(ctx);
+      return SyncResult(
+        packages: [
+          for (final package in result.packages)
+            package.name == name ? PackageUpdated(name) : package,
+        ],
+        rewrittenFiles: result.rewrittenFiles,
+        conflict: result.conflict,
+      );
+  }
+}
+
+/// Gives up the command that stopped on a conflict.
+///
+/// The vendored folder with the conflict gets the files it had before the
+/// command. Packages that the command finished before the conflict stay as
+/// they are.
+///
+/// Throws [VendorFailure] if no command is waiting.
+Future<AbortResult> abortOperation(VendorContext ctx) async {
+  final project = Project.load(ctx, duringOperation: true);
+  final operation = _requireOperation(ctx);
+  final name = operation.name;
+  final repository = await project.repository(name);
+  final applied = await repository.resolve(appliedRef);
+  Operation.clear(ctx);
+  if (applied == null) {
+    // The scratch repository was deleted since the command stopped.
+    Directory(ctx.vendoredFolder(name)).deleteSync(recursive: true);
+    throw VendorFailure(
+      ExitCode.data,
+      'The files of $thirdPartyFolder/$name from before the conflict are '
+      'gone, run `dart run vendor sync --force` to build them again.',
+    );
+  }
+  await project.place(repository, name, await repository.treeOf(applied));
+  return AbortResult(name);
+}
+
+Operation _requireOperation(VendorContext ctx) =>
+    Operation.read(ctx) ??
+    (throw VendorFailure(
+      ExitCode.usage,
+      'No command is waiting to be continued or aborted.',
+    ));
+
+/// Whether [file] has a line that starts or ends a conflict.
+bool _hasConflictMarkers(File file) => const LineSplitter()
+    .convert(latin1.decode(file.readAsBytesSync()))
+    .any((line) => line.startsWith('<<<<<<< ') || line.startsWith('>>>>>>> '));

@@ -101,6 +101,17 @@ final class TestProject {
     return Result.fromJson(jsonDecode(result.out) as Map<String, Object?>);
   }
 
+  /// Runs `verify` and returns the problems it reports.
+  Future<List<Problem>> verify() async {
+    final result = await run(['verify', '--json']);
+    final problems =
+        (Result.fromJson(jsonDecode(result.out) as Map<String, Object?>)
+                as VerifyResult)
+            .problems;
+    expect(result.exitCode, problems.isEmpty ? 0 : 1);
+    return problems;
+  }
+
   /// Reads the file at [path], relative to the root package.
   String read(String path) => File(context.resolve(path)).readAsStringSync();
 

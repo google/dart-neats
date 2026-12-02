@@ -57,6 +57,9 @@ vendored_dependencies:
     include:
       - lib/**
       - LICENSE
+    patches:
+      - fix-typo
+      - add_feature-2
   bar:
     package: bar
     version: 2.0.0
@@ -77,7 +80,9 @@ vendored_dependencies:
       'language_version': 'upstream',
       'import_rewrites': {'bar': 'bar'},
       'include': ['lib/**', 'LICENSE'],
+      'patches': ['fix-typo', 'add_feature-2'],
     });
+    expect(config.dependencies['bar']!.patches, isEmpty);
 
     // YAML reads 3.10 as the number 3.1, the configuration does not.
     final version =
@@ -214,6 +219,23 @@ vendored_dependencies:
           '    package: foo\n    version: 1.0.0\n    language_version: new\n',
         ),
         'language_version must be',
+      );
+    });
+
+    test('patches', () {
+      for (final slug in ['Fix', 'a b', 'a.b', '""', 'a/b']) {
+        expectInvalid(
+          entry('    package: foo\n    version: 1.0.0\n    patches: [$slug]\n'),
+          'cannot be the name of a patch',
+        );
+      }
+      expectInvalid(
+        entry('    package: foo\n    version: 1.0.0\n    patches: [a, b, a]\n'),
+        'A patch is listed more than once',
+      );
+      expectInvalid(
+        entry('    package: foo\n    version: 1.0.0\n    patches: a\n'),
+        '"patches" must be a list',
       );
     });
 

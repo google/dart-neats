@@ -29,6 +29,7 @@ void main() {
     languageVersion: const ExactLanguageVersion(3, 10),
     importRewrites: {'bar': 'bar'},
     include: ['lib/**'],
+    patches: ['fix-a', 'fix-b'],
   );
 
   test('toYaml() and fromYaml() round-trip', () {
@@ -55,10 +56,14 @@ vendored_dependencies:
       bar: bar
     include:
       - lib/**
+    patches:
+      - fix-a
+      - fix-b
 ''');
 
     final parsed = VendorLock.fromYaml(yaml);
     expect(parsed.toJson(), lock.toJson());
+    expect(parsed.dependencies['my_foo']!.patches, ['fix-a', 'fix-b']);
     expect(parsed.version, Version.parse(packageVersion));
     expect(parsed.rootPackage, 'myapp');
     expect(parsed.dependencies['my_foo']!.languageVersion.toJson(), '3.10');
@@ -110,6 +115,7 @@ vendored_dependencies:
     import_rewrites: {}
     include:
       - lib/**
+    patches: []
   foo:
     package: foo
     git:
@@ -120,6 +126,7 @@ vendored_dependencies:
     import_rewrites: {}
     include:
       - lib/**
+    patches: []
 ''');
     final parsed = VendorLock.fromYaml(yaml);
     expect(parsed.toJson(), lock.toJson());
@@ -172,6 +179,7 @@ vendored_dependencies: {}
       String name = 'foo',
       String package = 'foo',
       String include = 'lib/**',
+      String patch = 'fix',
     }) =>
         'version: 1.0.0\n'
         'root_package: a\n'
@@ -181,7 +189,8 @@ vendored_dependencies: {}
         '    version: 1.0.0\n'
         '    hosted: https://pub.dev\n'
         '    sha256: abc\n'
-        '    include: ["$include"]\n';
+        '    include: ["$include"]\n'
+        '    patches: ["$patch"]\n';
 
     expect(VendorLock.fromYaml(lock()).dependencies.keys, ['foo']);
     for (final yaml in [
@@ -191,6 +200,8 @@ vendored_dependencies: {}
       lock(name: 'patch'),
       lock(package: '../foo'),
       lock(include: 'lib/['),
+      // The name of a patch is part of the name of a file.
+      lock(patch: '../../fix'),
     ]) {
       expect(
         () => VendorLock.fromYaml(yaml),
@@ -220,6 +231,7 @@ vendored_dependencies: {}
       String languageVersion = '3.10',
       Map<String, String> importRewrites = const {'bar': 'bar'},
       List<String> include = const ['lib/**'],
+      List<String> patches = const ['fix-a', 'fix-b'],
     }) => VendoredDependency(
       package: package,
       source: HostedSource(
@@ -229,12 +241,28 @@ vendored_dependencies: {}
       languageVersion: LanguageVersion.parse(languageVersion),
       importRewrites: importRewrites,
       include: include,
+      patches: patches,
     );
 
     test('none', () {
       expect(foo.differences(config()), isEmpty);
       expect(foo.differences(config(hosted: 'https://pub.dev')), isEmpty);
       expect(foo.differences(foo.config), isEmpty);
+    });
+
+    test('patches', () {
+      expect(foo.differences(config(patches: ['fix-a', 'fix-b', 'fix-c'])), [
+        'patch fix-c is not applied',
+      ]);
+      expect(foo.differences(config(patches: ['fix-a'])), [
+        'patch fix-b is applied and not in vendor.yaml',
+      ]);
+      expect(foo.differences(config(patches: ['fix-b', 'fix-a'])), [
+        'patches are applied in another order than vendor.yaml lists them',
+      ]);
+      expect(foo.hasSameBase(config(patches: [])), isTrue);
+      expect(foo.hasSameBase(config(version: '2.0.0')), isFalse);
+      expect(foo.withPatches(['x']).patches, ['x']);
     });
 
     test('each field', () {

@@ -16,24 +16,34 @@ import 'dart:io' show Directory;
 
 import '../context.dart';
 import '../exceptions.dart';
+import '../patch_file.dart';
 import '../project.dart';
 import '../result.dart';
 import '../root_rewrites.dart';
+import '../stack.dart';
 
 /// Makes the vendored folders what `vendor.yaml` asks for.
 ///
 /// For every package this:
 ///  * creates, replaces or deletes its folder in `lib/src/third_party/`,
+///  * applies the patches listed in `vendor.yaml`, merging them when the
+///    package below them has changed,
+///  * rewrites the patch files to apply exactly,
 ///  * records the result in `vendor.lock`.
 ///
 /// Afterwards changes to the `import_rewrites` of the root package are
 /// applied to the Dart files of the root package.
 ///
+/// When a patch has conflicts, the vendored folder is left with conflict
+/// markers and the result has a [SyncResult.conflict]. Packages after it and
+/// the root package are synced by `vendor continue`.
+///
 /// Throws [VendorFailure] if:
-///  * a folder has changes that `vendor.lock` does not describe, unless
-///    [force] is set, in which case they are discarded,
+///  * a folder has changes that are not in a patch, unless [force] is set, in
+///    which case they are discarded,
 ///  * a folder to create exists already,
-///  * a package cannot be fetched, or differs from what `vendor.lock` pins.
+///  * a package cannot be fetched, or differs from what `vendor.lock` pins,
+///  * a command that stopped on a conflict has not been continued or aborted.
 Future<SyncResult> sync(VendorContext ctx, {bool force = false}) async {
   final project = Project.load(ctx);
   final changes = <PackageChange>[];
@@ -43,7 +53,15 @@ Future<SyncResult> sync(VendorContext ctx, {bool force = false}) async {
   };
 
   for (final name in project.config.dependencies.keys) {
-    changes.add(await _syncPackage(project, name, force: force));
+    final (change, conflict) = await _syncPackage(project, name, force: force);
+    if (conflict != null) {
+      return SyncResult(
+        packages: changes,
+        rewrittenFiles: const [],
+        conflict: conflict,
+      );
+    }
+    changes.add(change);
   }
   for (final name in project.lock.dependencies.keys.toList()) {
     if (!project.config.dependencies.containsKey(name)) {
@@ -67,7 +85,7 @@ Future<SyncResult> sync(VendorContext ctx, {bool force = false}) async {
   return SyncResult(packages: changes, rewrittenFiles: rewritten);
 }
 
-Future<PackageChange> _syncPackage(
+Future<(PackageChange, Conflict?)> _syncPackage(
   Project project,
   String name, {
   required bool force,
@@ -77,6 +95,8 @@ Future<PackageChange> _syncPackage(
   final locked = project.lock.dependencies[name];
   final repository = await project.repository(name);
 
+  Stack? old;
+  String? disk;
   if (locked == null) {
     if (exists(ctx.vendoredFolder(name))) {
       throw VendorFailure(
@@ -86,35 +106,54 @@ Future<PackageChange> _syncPackage(
       );
     }
     ctx.log('Vendoring ${dependency.package} into $thirdPartyFolder/$name');
-    final (tree, pinned) = await project.buildBase(
-      repository,
-      name,
-      dependency,
-    );
-    await project.place(repository, name, tree);
-    project.saveLock(project.lock.withDependency(name, pinned));
-    await project.recordApplied(repository, tree, pinned);
-    return PackageAdded(name);
+  } else {
+    old = await project.appliedStack(repository, name, force: force);
+    disk = await project.diskTree(repository, name);
+    if (disk != null && disk != old.tipTree && !force) {
+      throw await uncapturedChanges(project, name, old.tipTree, disk);
+    }
   }
 
-  final applied = await project.appliedTree(repository, name);
-  final disk = await project.diskTree(repository, name);
-  if (disk != null && disk != applied && !force) {
-    throw await _uncapturedEdits(project, name, applied, disk);
-  }
-  final (tree, pinned) = await project.buildBase(
+  final (baseTree, pinned) = await project.buildBase(
     repository,
     name,
     dependency,
     pin: project.pinFor(dependency, locked),
   );
-  if (tree != disk) {
-    ctx.log('Updating $thirdPartyFolder/$name');
-    await project.place(repository, name, tree);
+  final outcome = await project.applyPatches(
+    repository,
+    name,
+    await project.newStack(repository, baseTree, pinned),
+    dependency.patches,
+    old: old,
+  );
+  switch (outcome) {
+    case StackConflict(:final slug, :final files):
+      await project.stopOnConflict(
+        repository,
+        name,
+        outcome,
+        pinned,
+        command: 'sync',
+      );
+      return (
+        PackageUpdated(name),
+        Conflict(name: name, patch: slug, files: files),
+      );
+    case StackBuilt(:final stack):
+      if (locked != null && stack.tipTree != disk) {
+        ctx.log('Updating $thirdPartyFolder/$name');
+      }
+      await project.finishStack(repository, name, stack, pinned, disk: disk);
+      return (
+        switch (locked) {
+          null => PackageAdded(name),
+          _ when stack.tipTree == disk => PackageUnchanged(name),
+          _ => PackageUpdated(name),
+        },
+        null,
+      );
   }
-  project.saveLock(project.lock.withDependency(name, pinned));
-  await project.recordApplied(repository, tree, pinned);
-  return tree == disk ? PackageUnchanged(name) : PackageUpdated(name);
 }
 
 Future<PackageChange> _removePackage(
@@ -126,21 +165,24 @@ Future<PackageChange> _removePackage(
   final repository = await project.repository(name);
   final disk = await project.diskTree(repository, name);
   if (disk != null && !force) {
-    final applied = await project.appliedTree(repository, name);
-    if (disk != applied) {
-      throw await _uncapturedEdits(project, name, applied, disk);
+    final applied = await project.appliedStack(repository, name);
+    if (disk != applied.tipTree) {
+      throw await uncapturedChanges(project, name, applied.tipTree, disk);
     }
   }
   ctx.log('Removing $thirdPartyFolder/$name');
   if (disk != null) {
     Directory(ctx.vendoredFolder(name)).deleteSync(recursive: true);
   }
+  deletePatchFiles(ctx, name);
   project.saveLock(project.lock.withDependency(name, null));
   Directory(ctx.cacheFolder(name)).deleteSync(recursive: true);
   return PackageRemoved(name);
 }
 
-Future<VendorFailure> _uncapturedEdits(
+/// Describes the files of the vendored folder of [name] that differ between
+/// the tree [applied] of its patch stack and the tree [disk] of the folder.
+Future<VendorFailure> uncapturedChanges(
   Project project,
   String name,
   String applied,
@@ -150,9 +192,10 @@ Future<VendorFailure> _uncapturedEdits(
   final files = await repository.changes(applied, disk);
   return VendorFailure(
     ExitCode.data,
-    '$thirdPartyFolder/$name has changes that vendor.lock does not describe:\n'
+    '$thirdPartyFolder/$name has changes that are not in a patch:\n'
     '${files.map((f) => '  $f\n').join()}'
-    'Run `dart run vendor sync --force` to discard them. A newer Dart SDK '
-    'that formats code differently also causes this.',
+    'Capture them with `dart run vendor patch new $name <slug>` or '
+    '`dart run vendor patch fixup $name`, or discard them with '
+    '`dart run vendor sync --force`.',
   );
 }

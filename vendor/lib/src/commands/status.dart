@@ -19,8 +19,12 @@ import 'package:pubspec_parse/pubspec_parse.dart' show Pubspec;
 
 import '../context.dart';
 import '../exceptions.dart';
+import '../operation.dart';
+import '../patch_file.dart';
 import '../project.dart';
 import '../result.dart';
+import '../stack.dart';
+import 'patch.dart' show listedPatches;
 
 /// Reports the state of every vendored package.
 ///
@@ -28,23 +32,26 @@ import '../result.dart';
 ///
 /// Throws [VendorFailure] if the configuration cannot be read.
 Future<StatusResult> status(VendorContext ctx) async {
-  final project = Project.load(ctx);
+  final project = Project.load(ctx, duringOperation: true);
   final config = project.config;
   final lock = project.lock;
+  final operation = Operation.read(ctx);
 
   final packages = <PackageStatus>[];
   for (final name in {...config.dependencies.keys, ...lock.dependencies.keys}) {
     final dependency = config.dependencies[name];
     final locked = lock.dependencies[name];
     var edited = const <FileChange>[];
-    if (locked != null) {
+    // A folder with a conflict holds the attempt to apply a patch.
+    if (locked != null && operation?.name != name) {
       final repository = await project.repository(name);
-      final applied = await project.appliedTree(repository, name);
+      final applied = await project.appliedStack(repository, name);
       final disk = await project.diskTree(repository, name);
-      if (disk != null && disk != applied) {
-        edited = await repository.changes(applied, disk);
+      if (disk != null && disk != applied.tipTree) {
+        edited = await repository.changes(applied.tipTree, disk);
       }
     }
+    final listed = dependency?.patches ?? const <String>[];
     packages.add(
       PackageStatus(
         name: name,
@@ -58,11 +65,25 @@ Future<StatusResult> status(VendorContext ctx) async {
                 : PackageState.outOfDate,
         },
         editedFiles: edited,
+        patches: listedPatches(project, name),
+        unlistedPatches: [
+          for (final slug in listPatchFiles(ctx, name))
+            if (!listed.contains(slug)) slug,
+        ],
         missingDependencies: _missingDependencies(project, name),
       ),
     );
   }
-  return StatusResult(packages: packages);
+  return StatusResult(
+    packages: packages,
+    conflict: operation == null
+        ? null
+        : Conflict(
+            name: operation.name,
+            patch: operation.conflict,
+            files: operation.files,
+          ),
+  );
 }
 
 /// Lists the dependencies of the vendored package [name] that nothing

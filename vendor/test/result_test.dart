@@ -29,6 +29,26 @@ void main() {
         ],
         rewrittenFiles: ['lib/a.dart'],
       ),
+      const SyncResult(
+        packages: [],
+        rewrittenFiles: [],
+        conflict: Conflict(name: 'foo', patch: 'fix', files: ['lib/a.dart']),
+      ),
+      const PatchResult(name: 'foo', applied: ['a', 'b']),
+      const PatchResult(
+        name: 'foo',
+        applied: ['a'],
+        conflict: Conflict(name: 'foo', patch: 'b', files: ['lib/a.dart']),
+      ),
+      const PatchListResult(
+        name: 'foo',
+        patches: [
+          ListedPatch(slug: 'a', state: PatchState.applied, summary: 'One.'),
+          ListedPatch(slug: 'b', state: PatchState.conflict, summary: ''),
+          ListedPatch(slug: 'c', state: PatchState.unapplied, summary: ''),
+        ],
+      ),
+      const AbortResult('foo'),
       VerifyResult([
         const Problem('root problem'),
         Problem(
@@ -48,9 +68,14 @@ void main() {
             package: 'foo',
             state: PackageState.outOfDate,
             editedFiles: [FileChange('lib/a.dart', FileChangeKind.modified)],
+            patches: const [
+              ListedPatch(slug: 'a', state: PatchState.applied, summary: ''),
+            ],
+            unlistedPatches: const ['c'],
             missingDependencies: const ['meta'],
           ),
         ],
+        conflict: const Conflict(name: 'my_foo', patch: 'b', files: []),
       ),
     ];
     for (final result in results) {

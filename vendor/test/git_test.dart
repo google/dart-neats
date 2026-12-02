@@ -354,6 +354,261 @@ void main() {
       ),
     );
   });
+
+  group('patches', () {
+    late String base;
+    late String changed;
+
+    setUp(() async {
+      await d.dir('base', [
+        d.file('a.txt', 'one\ntwo\nthree\nfour\nfive\nsix\nseven\n'),
+        d.file('binary.dat', [0, 1, 2, 3]),
+        d.file('removed.txt', 'bye\n'),
+      ]).create();
+      await d.dir('changed', [
+        d.file('a.txt', 'one\nTWO\nthree\nfour\nfive\nsix\nseven\n'),
+        d.file('binary.dat', [0, 1, 2, 3, 4]),
+        d.dir('new dir', [d.file('added.txt', 'hello\n')]),
+      ]).create();
+      base = await repository.importTree(d.path('base'));
+      changed = await repository.importTree(d.path('changed'));
+    });
+
+    test('diff() is plain git diff output', () async {
+      final diff = await repository.diff(base, changed);
+      expect(diff, startsWith('diff --git a/a.txt b/a.txt\nindex '));
+      expect(
+        diff,
+        allOf(
+          contains(
+            '--- a/a.txt\n+++ b/a.txt\n@@ -1,5 +1,5 @@\n one\n-two\n+TWO\n',
+          ),
+          contains('GIT binary patch\n'),
+          contains('diff --git a/removed.txt b/removed.txt\ndeleted file mode'),
+          contains('diff --git a/new dir/added.txt b/new dir/added.txt\n'),
+          // Object ids are not abbreviated, the output is the same in any
+          // repository.
+          matches(RegExp(r'index [0-9a-f]{40}\.\.[0-9a-f]{40} 100644\n')),
+        ),
+      );
+      expect(await repository.diff(base, base), isEmpty);
+    });
+
+    test('apply() applies and un-applies a patch exactly', () async {
+      final diff = await repository.diff(base, changed);
+      expect(await repository.apply(base, diff), changed);
+      expect(await repository.apply(changed, diff, reverse: true), base);
+      expect(await repository.apply(changed, diff), isNull);
+      expect(await repository.apply(base, diff, reverse: true), isNull);
+      expect(await repository.apply(base, ''), base);
+      expect(await repository.apply(base, 'not a patch\n'), isNull);
+    });
+
+    test('apply() ignores file modes', () async {
+      const added =
+          'diff --git a/run.sh b/run.sh\n'
+          'new file mode 100755\n'
+          '--- /dev/null\n'
+          '+++ b/run.sh\n'
+          '@@ -0,0 +1 @@\n'
+          '+echo\n';
+      final tree = await repository.apply(base, added);
+      expect(
+        tree,
+        await repository.apply(base, added.replaceFirst('100755', '100644')),
+      );
+      expect(
+        await repository.diff(base, tree!),
+        contains('new file mode 100644\n'),
+      );
+      // A patch that changes a mode only changes nothing.
+      const mode =
+          'diff --git a/a.txt b/a.txt\nold mode 100644\nnew mode 100755\n';
+      expect(await repository.apply(base, mode), base);
+    });
+
+    test(
+      'diffs and merges do not read the configuration of the user',
+      () async {
+        final other = await _openWithConfiguration('''
+[core]
+  abbrev = 4
+[diff]
+  noprefix = true
+  context = 0
+  algorithm = patience
+  orderFile = ${gitPath(d.path('home/order'))}
+[diff "default"]
+  binary = true
+[merge]
+  default = binary
+  conflictStyle = diff3
+[pull]
+  twohead = ours
+''');
+        await d.dir('onto', [
+          d.file('a.txt', 'one\n2\nthree\nfour\nfive\nsix\nseven\n'),
+          d.file('binary.dat', [0, 1, 2, 3]),
+          d.file('removed.txt', 'bye\n'),
+        ]).create();
+
+        Future<Map<String, Object?>> run(Repository repository) async {
+          final base = await repository.importTree(d.path('base'));
+          final changed = await repository.importTree(d.path('changed'));
+          final merge = await repository.cherryPick(
+            await repository.commit(
+              changed,
+              parents: [await repository.commit(base, message: 'base')],
+              message: 'my-patch',
+            ),
+            onto: await repository.commit(
+              await repository.importTree(d.path('onto')),
+              message: 'onto',
+            ),
+          );
+          final diff = await repository.diff(base, changed);
+          return {
+            'diff': diff,
+            'applied': await repository.apply(base, diff),
+            'conflicts': merge.conflicts,
+            'tree': merge.tree,
+          };
+        }
+
+        final result = await run(other);
+        expect(result, await run(repository));
+        expect(result['applied'], changed);
+        expect(result['conflicts'], ['a.txt']);
+      },
+    );
+
+    test('apply() does not accept shifted context', () async {
+      await d.dir('other', [
+        d.file('a.txt', 'one\ntwo\nthree\nFOUR\nfive\nsix\nseven\n'),
+        d.file('binary.dat', [0, 1, 2, 3]),
+        d.file('removed.txt', 'bye\n'),
+      ]).create();
+      final other = await repository.importTree(d.path('other'));
+      final diff = await repository.diff(base, changed);
+      expect(await repository.apply(other, diff), isNull);
+    });
+
+    test('history() lists a stack from its first commit', () async {
+      final first = await repository.commit(base, message: '{"base": true}');
+      final second = await repository.commit(
+        changed,
+        parents: [first],
+        message: 'my-patch',
+      );
+      expect(await repository.history(second), [
+        (commit: first, tree: base, subject: '{"base": true}'),
+        (commit: second, tree: changed, subject: 'my-patch'),
+      ]);
+    });
+
+    group('cherryPick()', () {
+      late String baseCommit;
+      late String patchCommit;
+
+      setUp(() async {
+        baseCommit = await repository.commit(base, message: 'base');
+        patchCommit = await repository.commit(
+          changed,
+          parents: [baseCommit],
+          message: 'my-patch',
+        );
+      });
+
+      Future<String> commitOf(List<d.Descriptor> files) async {
+        await d.dir('onto', files).create();
+        return await repository.commit(
+          await repository.importTree(d.path('onto')),
+          message: 'onto',
+        );
+      }
+
+      test('merges changes in other places', () async {
+        final onto = await commitOf([
+          d.file('a.txt', 'one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\n'),
+          d.file('binary.dat', [0, 1, 2, 3]),
+          d.file('removed.txt', 'bye\n'),
+          d.file('upstream.txt', 'new\n'),
+        ]);
+        final merge = await repository.cherryPick(patchCommit, onto: onto);
+        expect(merge.conflicts, isEmpty);
+        await repository.exportTree(merge.tree, d.path('out'));
+        await d.dir('out', [
+          d.file('a.txt', 'one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\n'),
+          d.file('binary.dat', [0, 1, 2, 3, 4]),
+          d.nothing('removed.txt'),
+          d.file('upstream.txt', 'new\n'),
+          d.file('new dir/added.txt', 'hello\n'),
+        ]).validate();
+      });
+
+      test('attributes in the trees have no effect', () async {
+        final onto = await commitOf([
+          d.file(
+            '.gitattributes',
+            '*.txt -diff merge=union conflict-marker-size=20\n',
+          ),
+          d.file('a.txt', 'one\nzwei\nthree\nfour\nfive\nsix\nseven\n'),
+          d.file('binary.dat', [0, 1, 2, 3]),
+          d.file('removed.txt', 'bye\n'),
+        ]);
+        final merge = await repository.cherryPick(patchCommit, onto: onto);
+        expect(merge.conflicts, ['a.txt']);
+        await repository.exportTree(merge.tree, d.path('out'));
+        expect(
+          File(d.path('out/a.txt')).readAsStringSync(),
+          contains('\n<<<<<<< '),
+        );
+        // The working tree of the repository has the attributes now.
+        expect(
+          await repository.diff(base, changed),
+          contains('@@ -1,5 +1,5 @@\n one\n-two\n+TWO\n'),
+        );
+      });
+
+      test('gives the same tree when the change is there already', () async {
+        final onto = await repository.commit(changed, message: 'onto');
+        final merge = await repository.cherryPick(patchCommit, onto: onto);
+        expect(merge.conflicts, isEmpty);
+        expect(merge.tree, changed);
+      });
+
+      test('reports conflicts and leaves markers in the tree', () async {
+        final onto = await commitOf([
+          d.file('a.txt', 'one\n2\nthree\nfour\nfive\nsix\nseven\n'),
+          d.file('binary.dat', [0, 1, 2, 3]),
+          d.file('removed.txt', 'changed\n'),
+        ]);
+        final merge = await repository.cherryPick(patchCommit, onto: onto);
+        expect(merge.conflicts, ['a.txt', 'removed.txt']);
+        await repository.exportTree(merge.tree, d.path('out'));
+        await d.dir('out', [
+          d.file(
+            'a.txt',
+            allOf(
+              startsWith('one\n<<<<<<< HEAD\n2\n=======\nTWO\n>>>>>>> '),
+              endsWith(' (my-patch)\nthree\nfour\nfive\nsix\nseven\n'),
+            ),
+          ),
+          // Deleted by the patch and changed below it: the file is kept.
+          d.file('removed.txt', 'changed\n'),
+          d.file('binary.dat', [0, 1, 2, 3, 4]),
+        ]).validate();
+
+        // The working tree is clean for the next merge.
+        final again = await repository.cherryPick(
+          patchCommit,
+          onto: baseCommit,
+        );
+        expect(again.conflicts, isEmpty);
+        expect(again.tree, changed);
+      });
+    });
+  });
 }
 
 /// Opens a scratch repository in `other/` for a user with [configuration],

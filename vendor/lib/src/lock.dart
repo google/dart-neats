@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'dart:convert' show jsonEncode;
+
 import 'package:pub_semver/pub_semver.dart' show Version;
 import 'package:source_span/source_span.dart' show SourceSpanFormatException;
 import 'package:yaml/yaml.dart' show CollectionStyle;
@@ -130,20 +132,43 @@ final class LockedDependency {
   final Map<String, String> importRewrites;
   final List<String> include;
 
+  /// Names of the patches that are applied to the vendored folder, in order.
+  final List<String> patches;
+
   LockedDependency({
     required this.package,
     required this.source,
     required this.languageVersion,
     required this.importRewrites,
     required this.include,
+    this.patches = const [],
   });
 
-  /// Pins [config] to [source].
-  LockedDependency.pin(VendoredDependency config, this.source)
-    : package = config.package,
-      languageVersion = config.languageVersion,
-      importRewrites = config.importRewrites,
-      include = config.include;
+  /// Pins [config] to [source], with [patches] applied.
+  LockedDependency.pin(
+    VendoredDependency config,
+    this.source, {
+    this.patches = const [],
+  }) : package = config.package,
+       languageVersion = config.languageVersion,
+       importRewrites = config.importRewrites,
+       include = config.include;
+
+  /// Returns a copy with [patches] applied.
+  LockedDependency withPatches(List<String> patches) => LockedDependency(
+    package: package,
+    source: source,
+    languageVersion: languageVersion,
+    importRewrites: importRewrites,
+    include: include,
+    patches: patches,
+  );
+
+  /// Parses the output of [toJson].
+  ///
+  /// Throws [FormatException] if [json] is not an entry of `vendor.lock`.
+  factory LockedDependency.fromJson(Map<String, Object?> json) =>
+      LockedDependency._read(readYamlMap(jsonEncode(json)));
 
   factory LockedDependency._read(YamlReader reader) {
     final LanguageVersion languageVersion;
@@ -163,30 +188,50 @@ final class LockedDependency {
       languageVersion: languageVersion,
       importRewrites: reader.stringMap('import_rewrites'),
       include: reader.globList('include') ?? const [],
+      patches: readPatches(reader),
     );
     reader.done();
     return dependency;
   }
 
-  /// The entry of `vendor.yaml` that this was created from.
+  /// The entry of `vendor.yaml` that this was created from, with the patches
+  /// that are applied.
   VendoredDependency get config => VendoredDependency(
     package: package,
     source: source.unpinned,
     languageVersion: languageVersion,
     importRewrites: importRewrites,
     include: include,
+    patches: patches,
   );
 
   /// Describes how [config] differs from what was applied.
   ///
-  /// Returns an empty list when this is [config] with a pinned source. Each
-  /// difference is a phrase such as `version is 1.0.0 in vendor.yaml and 0.9.0
-  /// in vendor.lock`.
-  List<String> differences(VendoredDependency config) {
+  /// Returns an empty list when this is [config] with a pinned source and all
+  /// patches applied. Each difference is a phrase such as `version is 1.0.0 in
+  /// vendor.yaml and 0.9.0 in vendor.lock` or `patch fix-typo is not applied`.
+  List<String> differences(VendoredDependency config) => [
+    ..._baseDifferences(config),
+    for (final slug in config.patches)
+      if (!patches.contains(slug)) 'patch $slug is not applied',
+    for (final slug in patches)
+      if (!config.patches.contains(slug))
+        'patch $slug is applied and not in vendor.yaml',
+    if (!_equals(config.patches, patches) &&
+        _equals(config.patches.toSet(), patches.toSet()))
+      'patches are applied in another order than vendor.yaml lists them',
+  ];
+
+  /// Whether [config] differs from what was applied in nothing but its
+  /// patches.
+  bool hasSameBase(VendoredDependency config) =>
+      _baseDifferences(config).isEmpty;
+
+  List<String> _baseDifferences(VendoredDependency config) {
     String describe(String what, Object? wanted, Object? applied) =>
         '$what is $wanted in vendor.yaml and $applied in vendor.lock';
-    final wanted = config.toJson();
-    final applied = this.config.toJson();
+    final wanted = config.toJson()..remove('patches');
+    final applied = this.config.toJson()..remove('patches');
     // A repository URL is only part of the configuration when it is given.
     if (config.source case HostedSource(hostedUrl: null)) {
       applied.remove('hosted');
@@ -205,6 +250,7 @@ final class LockedDependency {
       'language_version': languageVersion.toJson(),
     'import_rewrites': importRewrites,
     'include': include,
+    'patches': patches,
   };
 }
 
@@ -213,6 +259,9 @@ bool _equals(Object? a, Object? b) {
   if (a is Map && b is Map) {
     return a.length == b.length &&
         a.keys.every((k) => b.containsKey(k) && _equals(a[k], b[k]));
+  }
+  if (a is Set && b is Set) {
+    return a.length == b.length && a.containsAll(b);
   }
   if (a is List && b is List) {
     return a.length == b.length &&

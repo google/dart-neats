@@ -25,6 +25,7 @@ import 'git.dart';
 import 'line_endings.dart';
 import 'lock.dart';
 import 'mechanical.dart';
+import 'operation.dart';
 import 'root_package.dart';
 import 'source/upstream.dart';
 import 'version.dart';
@@ -52,8 +53,20 @@ final class Project {
   ///
   /// A missing `vendor.lock` is an empty one.
   ///
-  /// Throws [VendorFailure] if a file cannot be read or is not valid.
-  factory Project.load(VendorContext ctx) {
+  /// Throws [VendorFailure] if:
+  ///  * a file cannot be read or is not valid,
+  ///  * a command stopped on a conflict and has neither been continued nor
+  ///    aborted, unless [duringOperation] is set.
+  factory Project.load(VendorContext ctx, {bool duringOperation = false}) {
+    final operation = Operation.read(ctx);
+    if (operation != null && !duringOperation) {
+      throw VendorFailure(
+        ExitCode.tempFail,
+        'The command "${operation.command}" stopped on a conflict in '
+        '$thirdPartyFolder/${operation.name}. Resolve the conflict and run '
+        '`dart run vendor continue`, or run `dart run vendor abort`.',
+      );
+    }
     final root = RootPackage.read(ctx);
     final configFile = File(ctx.resolve('vendor.yaml'));
     final lockFile = File(ctx.resolve('vendor.lock'));
@@ -200,54 +213,6 @@ final class Project {
       _ => null,
     };
   }
-
-  /// Returns the tree that `vendor.lock` says the folder of [name] has.
-  ///
-  /// This is the tree recorded by the last command, as long as it was recorded
-  /// for the current entry in `vendor.lock`. Otherwise the tree is built again
-  /// from `vendor.lock`, with the formatter of the running SDK.
-  Future<String> appliedTree(Repository repository, String name) async {
-    final locked = lock.dependencies[name]!;
-    final head = await repository.resolve('HEAD');
-    if (head != null &&
-        (await repository.messageOf(head)).trim() == _describe(locked)) {
-      return await repository.treeOf(head);
-    }
-    final (tree, _) = await buildBase(
-      repository,
-      name,
-      locked.config,
-      pin: locked.source,
-      rootPackage: lock.rootPackage,
-    );
-    await recordApplied(
-      repository,
-      tree,
-      locked,
-      rootPackage: lock.rootPackage,
-    );
-    return tree;
-  }
-
-  /// Records in [repository] that [tree] is what the folder has for [locked].
-  Future<void> recordApplied(
-    Repository repository,
-    String tree,
-    LockedDependency locked, {
-    String? rootPackage,
-  }) async {
-    final commit = await repository.commit(
-      tree,
-      message: _describe(locked, rootPackage: rootPackage),
-    );
-    await repository.updateRef('HEAD', commit);
-  }
-
-  String _describe(LockedDependency locked, {String? rootPackage}) =>
-      jsonEncode({
-        'root_package': rootPackage ?? lock.rootPackage,
-        ...locked.toJson(),
-      });
 
   /// Returns the tree of the files in the folder of [name], or `null` if the
   /// folder does not exist.
