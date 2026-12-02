@@ -120,7 +120,11 @@ Future<void> vendor(
     }
   }
 
-  // Warn about missing dependencies from vendored pubspec.yaml files
+  // Warn about missing dependencies from vendored pubspec.yaml files, a dry
+  // run has not created them.
+  if (dryRun) {
+    return;
+  }
   await checkDependenciesForVendoredPackages(
     ctx,
     rootPubspec: pubspec,

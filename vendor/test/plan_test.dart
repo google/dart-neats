@@ -24,7 +24,7 @@ void main() {
       rootPackageName: 'myapp',
       desiredState: VendorConfig.fromYaml(jsonEncode({})),
       currentState: VendorConfig.fromYaml(jsonEncode({})),
-      defaultHostedUrl: Uri.parse('https://pub.dartlang.org/'),
+      defaultHostedUrl: Uri.parse('https://pub.dev/'),
     );
 
     expect(actions.map((a) => a.summary), []);
@@ -43,11 +43,11 @@ void main() {
         },
       })),
       currentState: VendorConfig.fromYaml(jsonEncode({})),
-      defaultHostedUrl: Uri.parse('https://pub.dartlang.org/'),
+      defaultHostedUrl: Uri.parse('https://pub.dev/'),
     );
 
     expect(actions.map((a) => a.summary), [
-      'fetch foo:1.0.0 -> lib/src/third_party/foo/ (from https://pub.dartlang.org/)',
+      'fetch foo:1.0.0 -> lib/src/third_party/foo/ (from https://pub.dev/)',
       'rewrite import "package:foo/" -> "package:myapp/src/third_party/foo/lib/" in lib/src/third_party/foo/',
       'write lib/src/third_party/vendor-state.yaml',
     ]);
@@ -74,7 +74,7 @@ void main() {
           },
         },
       })),
-      defaultHostedUrl: Uri.parse('https://pub.dartlang.org/'),
+      defaultHostedUrl: Uri.parse('https://pub.dev/'),
     );
 
     expect(actions.map((a) => a.summary), []);
@@ -101,12 +101,12 @@ void main() {
           },
         },
       })),
-      defaultHostedUrl: Uri.parse('https://pub.dartlang.org/'),
+      defaultHostedUrl: Uri.parse('https://pub.dev/'),
     );
 
     expect(actions.map((a) => a.summary), [
       'delete lib/src/third_party/foo/',
-      'fetch foo:1.2.3 -> lib/src/third_party/foo/ (from https://pub.dartlang.org/)',
+      'fetch foo:1.2.3 -> lib/src/third_party/foo/ (from https://pub.dev/)',
       'rewrite import "package:foo/" -> "package:myapp/src/third_party/foo/lib/" in lib/src/third_party/foo/',
       'write lib/src/third_party/vendor-state.yaml',
     ]);
@@ -140,11 +140,11 @@ void main() {
           },
         },
       })),
-      defaultHostedUrl: Uri.parse('https://pub.dartlang.org/'),
+      defaultHostedUrl: Uri.parse('https://pub.dev/'),
     );
 
     expect(actions.map((a) => a.summary), [
-      'fetch mybar:1.2.3 -> lib/src/third_party/mybar/ (from https://pub.dartlang.org/)',
+      'fetch mybar:1.2.3 -> lib/src/third_party/mybar/ (from https://pub.dev/)',
       'rewrite import "package:mybar/" -> "package:myapp/src/third_party/mybar/lib/" in lib/src/third_party/mybar/',
       'rewrite import "package:bar/" -> "package:myapp/src/third_party/mybar/lib/" in lib/src/third_party/foo/',
       'write lib/src/third_party/vendor-state.yaml',
@@ -179,7 +179,7 @@ void main() {
           },
         },
       })),
-      defaultHostedUrl: Uri.parse('https://pub.dartlang.org/'),
+      defaultHostedUrl: Uri.parse('https://pub.dev/'),
     );
 
     expect(actions.map((a) => a.summary), [
@@ -213,7 +213,7 @@ void main() {
           },
         },
       })),
-      defaultHostedUrl: Uri.parse('https://pub.dartlang.org/'),
+      defaultHostedUrl: Uri.parse('https://pub.dev/'),
     );
 
     expect(actions.map((a) => a.summary), [

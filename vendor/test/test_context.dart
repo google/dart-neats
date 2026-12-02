@@ -23,23 +23,30 @@ import 'pub_test_server.dart';
 
 /// Test with a [Context] that assumes [d.sandbox] is the package root.
 void testWithContext(String title, FutureOr<void> Function(TestContext) fn) =>
-    test(title, () async {
-      final server = await PubTestServer.listen();
-      final client = http.Client();
-      try {
-        await fn(TestContext(
-          context: _Context(
-            rootPackageFolder: Uri.directory(d.sandbox),
-            client: client,
-            defaultHostedUrl: server.url,
-          ),
-          server: server,
-        ));
-      } finally {
-        client.close();
-        await server.close();
-      }
-    });
+    test(title, () => withTestContext(fn));
+
+/// Run [fn] with a [Context] that assumes [d.sandbox] is the package root.
+Future<void> withTestContext(
+  FutureOr<void> Function(TestContext) fn, {
+  void Function(String message)? onWarning,
+}) async {
+  final server = await PubTestServer.listen();
+  final client = http.Client();
+  try {
+    await fn(TestContext(
+      context: _Context(
+        rootPackageFolder: Uri.directory(d.sandbox),
+        client: client,
+        defaultHostedUrl: server.url,
+        onWarning: onWarning,
+      ),
+      server: server,
+    ));
+  } finally {
+    client.close();
+    await server.close();
+  }
+}
 
 @sealed
 class TestContext {
@@ -67,11 +74,17 @@ class _Context extends Context {
     required this.rootPackageFolder,
     required this.client,
     required this.defaultHostedUrl,
+    this.onWarning,
   });
+
+  final void Function(String message)? onWarning;
 
   @override
   void log(String message) => printOnFailure(message);
 
   @override
-  void warning(String message) => printOnFailure('WARNING: $message');
+  void warning(String message) {
+    printOnFailure('WARNING: $message');
+    onWarning?.call(message);
+  }
 }

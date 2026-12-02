@@ -47,6 +47,7 @@ void main() {
         'pkg1',
         'lib',
       ]),
+      exclude: {'lib/src/third_party/pkg1'},
     ).apply(ctx.context);
 
     await d.file('pubspec.yaml', 'name: mypkg').validate();

@@ -39,13 +39,13 @@ final _parser = ArgParser(usageLineLength: 80)
 final _usage = '''
 Utility for vendoring pub packages.
 
-Usage: dart pub run vendor
+Usage: dart run vendor [options]
 
 Options:
 ${_parser.usage}
 ''';
 
-/// Get `PUB_HOSTED_URL`, defaulting to `https://pub.dartlang.org/`.
+/// Get `PUB_HOSTED_URL`, defaulting to `https://pub.dev/`.
 Uri get _pubHostedUrl {
   final hostedUrl = Platform.environment['PUB_HOSTED_URL'];
   if (hostedUrl != null && hostedUrl.isNotEmpty) {
@@ -65,7 +65,7 @@ Uri get _pubHostedUrl {
       );
     }
   }
-  return Uri.https('pub.dartlang.org', '/');
+  return Uri.https('pub.dev', '/');
 }
 
 class _Context extends Context {
@@ -138,7 +138,7 @@ Future<ExitCode> _main(List<String> arguments) async {
     print('Consider reporting:');
     print(Uri.parse('https://github.com/google/dart-neats/issues/new')
         .replace(queryParameters: {
-      'labels': 'pkg:yaml_edit+pending-triage',
+      'labels': 'pkg:vendor,pending-triage',
       'title': '$e',
       'body': '''Internal error occured:
 ```

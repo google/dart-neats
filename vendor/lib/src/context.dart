@@ -40,7 +40,7 @@ abstract class Context {
   ///
   /// This should generally be:
   ///  * `$PUB_HOSTED_URL`, if specified, otherwise:
-  ///  * `https://pub.dartlang.org/`.
+  ///  * `https://pub.dev/`.
   Uri get defaultHostedUrl;
 
   /// Get a [File] object for [path] relative to [rootPackageFolder].

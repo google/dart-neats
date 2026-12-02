@@ -48,7 +48,7 @@ declarations in Dart files should be rewritten.
 ```yaml
 # vendor.yaml
 import_rewrites:
-  # Map of rewrites that should be applied to lib/, bin/ and test/ in project.
+  # Map of rewrites that should be applied to all Dart files in the project.
   # Example:
   #   import "package:<package>/..."
   # is rewritten to:
@@ -79,12 +79,14 @@ vendored_dependencies:
 
 After creating a `vendor.yaml` file you'll need a `dev_dependency` on
 `package:vendor` (`dart pub add --dev vendor`), then running `dart run vendor`
-will print changes to be made, prompt for confirmation and apply changes.
+will print the changes to be made and apply them. Use `dart run vendor --dry-run`
+to only print the changes.
+
+**Warning:** changing the `version` or `include` of a vendored package deletes
+the folder and fetches it again, discarding local modifications.
 
 A file to track state of vendored packages is created in
 `lib/src/third_party/vendor-state.yaml`. This file should be checked into
 version control. This allows changes to `vendor.yaml` to be applied without
 removing all that has already been vendored, and allows import-rewrites to be
-both added and removed. This means that if necessary patching the contents of
-vendored packages is not unreasonable.
-
+both added and removed.

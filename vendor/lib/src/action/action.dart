@@ -42,15 +42,23 @@ abstract class Action {
 
   /// Rewrite import/export statements pointing to [from] in [folder], such that
   /// they now point to [to].
+  ///
+  /// Folders in [exclude], relative to [folder], are skipped. When [relativeTo]
+  /// is the name of the root package, relative URIs that point to a library
+  /// under [from] are rewritten too.
   static Action rewriteImportPath({
     required Uri folder,
     required Uri from,
     required Uri to,
+    Set<String> exclude = const {},
+    String? relativeTo,
   }) =>
       ImportRewriteAction(
         folder: folder,
         from: from,
         to: to,
+        exclude: exclude,
+        relativeTo: relativeTo,
       );
 
   /// Fetch [package] [version] from [hostedUrl] into [folder].

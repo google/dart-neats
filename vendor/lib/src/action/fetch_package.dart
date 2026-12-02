@@ -133,37 +133,43 @@ class FetchPackageAction extends Action {
 
     // Extract tar archive
     ctx.log('- extracting archive into $folder:');
-    final rootFolder = ctx.rootPackageFolder.resolveUri(folder);
+    final rootFolder = ctx.rootPackageFolder.resolveUri(folder).toFilePath();
     final tar = TarReader(Stream.value(data));
     while (await tar.moveNext()) {
-      var entryPath = rootFolder.resolve(tar.current.name);
-      if (!p.isWithin(rootFolder.toFilePath(), entryPath.toFilePath())) {
+      // Names in the archive use '/' as separator on all platforms.
+      var relPath = p.posix.normalize(tar.current.name);
+      if (p.posix.isAbsolute(relPath) ||
+          relPath == '..' ||
+          relPath.startsWith('../') ||
+          relPath.contains(r'\')) {
         continue;
       }
-      var relPath = p.relative(entryPath.path, from: rootFolder.path);
       if (!includePatterns.any((g) => g.matches(relPath))) {
         continue;
       }
       if (tar.current.type == TypeFlag.dir) {
         ctx.log('    * $relPath/');
-        await Directory.fromUri(entryPath).create(recursive: true);
+        await Directory(_join(rootFolder, relPath)).create(recursive: true);
       }
       if (tar.current.type == TypeFlag.reg) {
-        if (_filenameRenames.containsKey(relPath)) {
-          final origRelPath = relPath;
-          entryPath = rootFolder.resolve(_filenameRenames[relPath]!);
-          relPath = p.relative(entryPath.path, from: rootFolder.path);
-          ctx.log('    * $origRelPath -> $relPath (renamed)');
+        final renamed = _filenameRenames[relPath];
+        if (renamed != null) {
+          ctx.log('    * $relPath -> $renamed (renamed)');
+          relPath = renamed;
         } else {
           ctx.log('    * $relPath');
         }
-        final file = File.fromUri(entryPath);
+        final file = File(_join(rootFolder, relPath));
         await file.parent.create(recursive: true);
         await tar.current.contents.pipe(file.openWrite());
       }
     }
   }
 }
+
+/// Joins the '/' separated [relPath] onto [folder] for the current platform.
+String _join(String folder, String relPath) =>
+    p.joinAll([folder, ...p.posix.split(relPath)]);
 
 final _filenameRenames = {
   // Rewrite pubspec.yaml to avoid editors resolving nested pubspecs.

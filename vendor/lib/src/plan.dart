@@ -60,12 +60,16 @@ List<Action> plan({
               to: _vendoredPackageUri(rootPackageName, name),
             )),
 
-    // Top-level import rewrites
+    // Top-level import rewrites, these skip the vendored packages.
     ..._rewriteChanges(
       rootPackageName,
       Uri.directory('.'),
       desiredState.rewrites,
       currentState.rewrites,
+      exclude: {
+        ...currentState.dependencies.keys,
+        ...desiredState.dependencies.keys,
+      }.map((name) => 'lib/src/third_party/$name').toSet(),
     ),
 
     // Import rewrites within vendored packages
@@ -106,8 +110,9 @@ Iterable<Action> _rewriteChanges(
   String rootPackageName,
   Uri folder,
   Map<String, String> desiredRewrites,
-  Map<String, String> currentRewrites,
-) =>
+  Map<String, String> currentRewrites, {
+  Set<String> exclude = const {},
+}) =>
     [
       // Reverse rewrites that have been remvoed
       ...currentRewrites
@@ -116,6 +121,10 @@ Iterable<Action> _rewriteChanges(
                 folder: folder,
                 from: _vendoredPackageUri(rootPackageName, to),
                 to: _packageUri(from),
+                exclude: exclude,
+                // Relative imports of the vendored package would be left
+                // dangling when it is removed.
+                relativeTo: rootPackageName,
               )),
 
       // Update rewrites that have changed
@@ -129,6 +138,8 @@ Iterable<Action> _rewriteChanges(
                   rootPackageName,
                   desiredRewrites[from]!,
                 ),
+                exclude: exclude,
+                relativeTo: rootPackageName,
               )),
 
       // Add new rewrites
@@ -138,5 +149,6 @@ Iterable<Action> _rewriteChanges(
                 folder: folder,
                 from: _packageUri(from),
                 to: _vendoredPackageUri(rootPackageName, to),
+                exclude: exclude,
               )),
     ];
