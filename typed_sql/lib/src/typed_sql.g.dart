@@ -260,17 +260,22 @@ extension Query1<A> on Query<(Expr<A>,)> {
   }
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<A> stream() async* {
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<A> stream({RowLock? lock}) async* {
     final from = _from(_expressions.toList());
     final decode1 = _expressions.$1._decode;
-    final task = _context._dialect.select(SelectStatement._(from));
+    final task = _context._dialect.select(SelectStatement._(from, lock: lock));
     await for (final row in _context._query(task)) {
       yield decode1(row) as A;
     }
   }
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<A>> fetch() async => await stream().toList();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<A>> fetch({RowLock? lock}) async =>
+      await stream(lock: lock).toList();
 }
 
 /// Extension methods for a subquery returning zero or more rows with
@@ -449,10 +454,14 @@ extension OrderedQuery1<A> on OrderedQuery<(Expr<A>,)> {
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<A>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<A>> fetch({RowLock? lock}) => _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<A> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<A> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -517,10 +526,14 @@ extension OrderedQueryRange1<A> on OrderedQueryRange<(Expr<A>,)> {
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<A>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<A>> fetch({RowLock? lock}) => _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<A> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<A> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -572,10 +585,14 @@ extension ProjectedOrderedQuery1<A> on ProjectedOrderedQuery<(Expr<A>,)> {
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<A>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<A>> fetch({RowLock? lock}) => _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<A> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<A> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -628,10 +645,14 @@ extension ProjectedOrderedQueryRange1<A>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<A>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<A>> fetch({RowLock? lock}) => _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<A> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<A> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -1125,18 +1146,23 @@ extension Query2<A, B> on Query<(Expr<A>, Expr<B>)> {
   }
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B)> stream() async* {
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B)> stream({RowLock? lock}) async* {
     final from = _from(_expressions.toList());
     final decode1 = _expressions.$1._decode;
     final decode2 = _expressions.$2._decode;
-    final task = _context._dialect.select(SelectStatement._(from));
+    final task = _context._dialect.select(SelectStatement._(from, lock: lock));
     await for (final row in _context._query(task)) {
       yield (decode1(row) as A, decode2(row) as B);
     }
   }
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B)>> fetch() async => await stream().toList();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B)>> fetch({RowLock? lock}) async =>
+      await stream(lock: lock).toList();
 }
 
 /// Extension methods for a subquery returning zero or more rows with
@@ -1319,10 +1345,14 @@ extension OrderedQuery2<A, B> on OrderedQuery<(Expr<A>, Expr<B>)> {
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B)>> fetch({RowLock? lock}) => _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B)> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -1387,10 +1417,14 @@ extension OrderedQueryRange2<A, B> on OrderedQueryRange<(Expr<A>, Expr<B>)> {
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B)>> fetch({RowLock? lock}) => _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B)> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -1443,10 +1477,14 @@ extension ProjectedOrderedQuery2<A, B>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B)>> fetch({RowLock? lock}) => _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B)> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -1499,10 +1537,14 @@ extension ProjectedOrderedQueryRange2<A, B>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B)>> fetch({RowLock? lock}) => _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B)> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -2013,19 +2055,24 @@ extension Query3<A, B, C> on Query<(Expr<A>, Expr<B>, Expr<C>)> {
   }
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C)> stream() async* {
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C)> stream({RowLock? lock}) async* {
     final from = _from(_expressions.toList());
     final decode1 = _expressions.$1._decode;
     final decode2 = _expressions.$2._decode;
     final decode3 = _expressions.$3._decode;
-    final task = _context._dialect.select(SelectStatement._(from));
+    final task = _context._dialect.select(SelectStatement._(from, lock: lock));
     await for (final row in _context._query(task)) {
       yield (decode1(row) as A, decode2(row) as B, decode3(row) as C);
     }
   }
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C)>> fetch() async => await stream().toList();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C)>> fetch({RowLock? lock}) async =>
+      await stream(lock: lock).toList();
 }
 
 /// Extension methods for a subquery returning zero or more rows with
@@ -2212,10 +2259,14 @@ extension OrderedQuery3<A, B, C> on OrderedQuery<(Expr<A>, Expr<B>, Expr<C>)> {
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C)>> fetch({RowLock? lock}) => _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C)> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -2282,10 +2333,14 @@ extension OrderedQueryRange3<A, B, C>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C)>> fetch({RowLock? lock}) => _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C)> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -2339,10 +2394,14 @@ extension ProjectedOrderedQuery3<A, B, C>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C)>> fetch({RowLock? lock}) => _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C)> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -2396,10 +2455,14 @@ extension ProjectedOrderedQueryRange3<A, B, C>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C)>> fetch({RowLock? lock}) => _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C)> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -2931,13 +2994,15 @@ extension Query4<A, B, C, D> on Query<(Expr<A>, Expr<B>, Expr<C>, Expr<D>)> {
   }
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D)> stream() async* {
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D)> stream({RowLock? lock}) async* {
     final from = _from(_expressions.toList());
     final decode1 = _expressions.$1._decode;
     final decode2 = _expressions.$2._decode;
     final decode3 = _expressions.$3._decode;
     final decode4 = _expressions.$4._decode;
-    final task = _context._dialect.select(SelectStatement._(from));
+    final task = _context._dialect.select(SelectStatement._(from, lock: lock));
     await for (final row in _context._query(task)) {
       yield (
         decode1(row) as A,
@@ -2949,7 +3014,10 @@ extension Query4<A, B, C, D> on Query<(Expr<A>, Expr<B>, Expr<C>, Expr<D>)> {
   }
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D)>> fetch() async => await stream().toList();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D)>> fetch({RowLock? lock}) async =>
+      await stream(lock: lock).toList();
 }
 
 /// Extension methods for a subquery returning zero or more rows with
@@ -3154,10 +3222,14 @@ extension OrderedQuery4<A, B, C, D>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D)>> fetch({RowLock? lock}) => _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D)> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -3229,10 +3301,14 @@ extension OrderedQueryRange4<A, B, C, D>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D)>> fetch({RowLock? lock}) => _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D)> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -3293,10 +3369,14 @@ extension ProjectedOrderedQuery4<A, B, C, D>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D)>> fetch({RowLock? lock}) => _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D)> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -3357,10 +3437,14 @@ extension ProjectedOrderedQueryRange4<A, B, C, D>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D)>> fetch({RowLock? lock}) => _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D)> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -3926,14 +4010,16 @@ extension Query5<A, B, C, D, E>
   }
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E)> stream() async* {
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E)> stream({RowLock? lock}) async* {
     final from = _from(_expressions.toList());
     final decode1 = _expressions.$1._decode;
     final decode2 = _expressions.$2._decode;
     final decode3 = _expressions.$3._decode;
     final decode4 = _expressions.$4._decode;
     final decode5 = _expressions.$5._decode;
-    final task = _context._dialect.select(SelectStatement._(from));
+    final task = _context._dialect.select(SelectStatement._(from, lock: lock));
     await for (final row in _context._query(task)) {
       yield (
         decode1(row) as A,
@@ -3946,7 +4032,10 @@ extension Query5<A, B, C, D, E>
   }
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E)>> fetch() async => await stream().toList();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E)>> fetch({RowLock? lock}) async =>
+      await stream(lock: lock).toList();
 }
 
 /// Extension methods for a subquery returning zero or more rows with
@@ -4159,10 +4248,15 @@ extension OrderedQuery5<A, B, C, D, E>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E)>> fetch({RowLock? lock}) =>
+      _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E)> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -4239,10 +4333,15 @@ extension OrderedQueryRange5<A, B, C, D, E>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E)>> fetch({RowLock? lock}) =>
+      _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E)> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -4303,10 +4402,15 @@ extension ProjectedOrderedQuery5<A, B, C, D, E>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E)>> fetch({RowLock? lock}) =>
+      _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E)> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -4370,10 +4474,15 @@ extension ProjectedOrderedQueryRange5<A, B, C, D, E>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E)>> fetch({RowLock? lock}) =>
+      _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E)> stream({RowLock? lock}) => _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -4966,7 +5075,9 @@ extension Query6<A, B, C, D, E, F>
   }
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E, F)> stream() async* {
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E, F)> stream({RowLock? lock}) async* {
     final from = _from(_expressions.toList());
     final decode1 = _expressions.$1._decode;
     final decode2 = _expressions.$2._decode;
@@ -4974,7 +5085,7 @@ extension Query6<A, B, C, D, E, F>
     final decode4 = _expressions.$4._decode;
     final decode5 = _expressions.$5._decode;
     final decode6 = _expressions.$6._decode;
-    final task = _context._dialect.select(SelectStatement._(from));
+    final task = _context._dialect.select(SelectStatement._(from, lock: lock));
     await for (final row in _context._query(task)) {
       yield (
         decode1(row) as A,
@@ -4988,7 +5099,10 @@ extension Query6<A, B, C, D, E, F>
   }
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E, F)>> fetch() async => await stream().toList();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E, F)>> fetch({RowLock? lock}) async =>
+      await stream(lock: lock).toList();
 }
 
 /// Extension methods for a subquery returning zero or more rows with
@@ -5221,10 +5335,16 @@ extension OrderedQuery6<A, B, C, D, E, F>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E, F)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E, F)>> fetch({RowLock? lock}) =>
+      _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E, F)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E, F)> stream({RowLock? lock}) =>
+      _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -5303,10 +5423,16 @@ extension OrderedQueryRange6<A, B, C, D, E, F>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E, F)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E, F)>> fetch({RowLock? lock}) =>
+      _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E, F)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E, F)> stream({RowLock? lock}) =>
+      _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -5375,10 +5501,16 @@ extension ProjectedOrderedQuery6<A, B, C, D, E, F>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E, F)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E, F)>> fetch({RowLock? lock}) =>
+      _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E, F)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E, F)> stream({RowLock? lock}) =>
+      _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -5447,10 +5579,16 @@ extension ProjectedOrderedQueryRange6<A, B, C, D, E, F>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E, F)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E, F)>> fetch({RowLock? lock}) =>
+      _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E, F)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E, F)> stream({RowLock? lock}) =>
+      _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -6115,7 +6253,9 @@ extension Query7<A, B, C, D, E, F, G>
   }
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E, F, G)> stream() async* {
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E, F, G)> stream({RowLock? lock}) async* {
     final from = _from(_expressions.toList());
     final decode1 = _expressions.$1._decode;
     final decode2 = _expressions.$2._decode;
@@ -6124,7 +6264,7 @@ extension Query7<A, B, C, D, E, F, G>
     final decode5 = _expressions.$5._decode;
     final decode6 = _expressions.$6._decode;
     final decode7 = _expressions.$7._decode;
-    final task = _context._dialect.select(SelectStatement._(from));
+    final task = _context._dialect.select(SelectStatement._(from, lock: lock));
     await for (final row in _context._query(task)) {
       yield (
         decode1(row) as A,
@@ -6139,7 +6279,10 @@ extension Query7<A, B, C, D, E, F, G>
   }
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E, F, G)>> fetch() async => await stream().toList();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E, F, G)>> fetch({RowLock? lock}) async =>
+      await stream(lock: lock).toList();
 }
 
 /// Extension methods for a subquery returning zero or more rows with
@@ -6418,10 +6561,16 @@ extension OrderedQuery7<A, B, C, D, E, F, G>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E, F, G)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E, F, G)>> fetch({RowLock? lock}) =>
+      _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E, F, G)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E, F, G)> stream({RowLock? lock}) =>
+      _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -6514,10 +6663,16 @@ extension OrderedQueryRange7<A, B, C, D, E, F, G>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E, F, G)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E, F, G)>> fetch({RowLock? lock}) =>
+      _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E, F, G)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E, F, G)> stream({RowLock? lock}) =>
+      _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -6588,10 +6743,16 @@ extension ProjectedOrderedQuery7<A, B, C, D, E, F, G>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E, F, G)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E, F, G)>> fetch({RowLock? lock}) =>
+      _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E, F, G)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E, F, G)> stream({RowLock? lock}) =>
+      _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -6662,10 +6823,16 @@ extension ProjectedOrderedQueryRange7<A, B, C, D, E, F, G>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E, F, G)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E, F, G)>> fetch({RowLock? lock}) =>
+      _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E, F, G)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E, F, G)> stream({RowLock? lock}) =>
+      _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -7456,7 +7623,9 @@ extension Query8<A, B, C, D, E, F, G, H>
   }
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E, F, G, H)> stream() async* {
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E, F, G, H)> stream({RowLock? lock}) async* {
     final from = _from(_expressions.toList());
     final decode1 = _expressions.$1._decode;
     final decode2 = _expressions.$2._decode;
@@ -7466,7 +7635,7 @@ extension Query8<A, B, C, D, E, F, G, H>
     final decode6 = _expressions.$6._decode;
     final decode7 = _expressions.$7._decode;
     final decode8 = _expressions.$8._decode;
-    final task = _context._dialect.select(SelectStatement._(from));
+    final task = _context._dialect.select(SelectStatement._(from, lock: lock));
     await for (final row in _context._query(task)) {
       yield (
         decode1(row) as A,
@@ -7482,8 +7651,10 @@ extension Query8<A, B, C, D, E, F, G, H>
   }
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E, F, G, H)>> fetch() async =>
-      await stream().toList();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E, F, G, H)>> fetch({RowLock? lock}) async =>
+      await stream(lock: lock).toList();
 }
 
 /// Extension methods for a subquery returning zero or more rows with
@@ -7799,10 +7970,16 @@ extension OrderedQuery8<A, B, C, D, E, F, G, H>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E, F, G, H)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E, F, G, H)>> fetch({RowLock? lock}) =>
+      _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E, F, G, H)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E, F, G, H)> stream({RowLock? lock}) =>
+      _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -7910,10 +8087,16 @@ extension OrderedQueryRange8<A, B, C, D, E, F, G, H>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E, F, G, H)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E, F, G, H)>> fetch({RowLock? lock}) =>
+      _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E, F, G, H)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E, F, G, H)> stream({RowLock? lock}) =>
+      _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -7998,10 +8181,16 @@ extension ProjectedOrderedQuery8<A, B, C, D, E, F, G, H>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E, F, G, H)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E, F, G, H)>> fetch({RowLock? lock}) =>
+      _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E, F, G, H)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E, F, G, H)> stream({RowLock? lock}) =>
+      _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -8086,10 +8275,16 @@ extension ProjectedOrderedQueryRange8<A, B, C, D, E, F, G, H>
   ) => _query.orderBy(builder);
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<(A, B, C, D, E, F, G, H)>> fetch() => _query.fetch();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<(A, B, C, D, E, F, G, H)>> fetch({RowLock? lock}) =>
+      _query.fetch(lock: lock);
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<(A, B, C, D, E, F, G, H)> stream() => _query.stream();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<(A, B, C, D, E, F, G, H)> stream({RowLock? lock}) =>
+      _query.stream(lock: lock);
 
   /// Limit [Query] to the first row using `LIMIT` clause.
   ///
@@ -16226,7 +16421,10 @@ extension QuerySingle1<A> on QuerySingle<(Expr<A>,)> {
   ///
   /// This returns at-most a single row because [QuerySingle] represents a [Query]
   /// containing at-most one row.
-  Future<A?> fetch() async => (await asQuery.fetch()).firstOrNull;
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<A?> fetch({RowLock? lock}) async =>
+      (await asQuery.fetch(lock: lock)).firstOrNull;
 }
 
 /// Extensions for a query returning at-most one row with
@@ -16271,14 +16469,18 @@ extension QuerySingle2<A, B> on QuerySingle<(Expr<A>, Expr<B>)> {
   /// > [!TIP]
   /// > If you don't care about whether or not the row is `null` or not
   /// > present, you can use the convinience method [fetchOrNulls] instead.
-  Future<(A, B)?> fetch() async => (await asQuery.fetch()).firstOrNull;
+  Future<(A, B)?> fetch({RowLock? lock}) async =>
+      (await asQuery.fetch(lock: lock)).firstOrNull;
 
   /// Query the database for the row matching this [QuerySingle], if any.
   ///
   /// > [!WARNING]
   /// > When using this method it is impossible to distinguish between
   /// > a result where all values are `null` and zero rows.
-  Future<(A?, B?)> fetchOrNulls() async => await fetch() ?? (null, null);
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<(A?, B?)> fetchOrNulls({RowLock? lock}) async =>
+      await fetch(lock: lock) ?? (null, null);
 }
 
 /// Extensions for a query returning at-most one row with
@@ -16323,15 +16525,18 @@ extension QuerySingle3<A, B, C> on QuerySingle<(Expr<A>, Expr<B>, Expr<C>)> {
   /// > [!TIP]
   /// > If you don't care about whether or not the row is `null` or not
   /// > present, you can use the convinience method [fetchOrNulls] instead.
-  Future<(A, B, C)?> fetch() async => (await asQuery.fetch()).firstOrNull;
+  Future<(A, B, C)?> fetch({RowLock? lock}) async =>
+      (await asQuery.fetch(lock: lock)).firstOrNull;
 
   /// Query the database for the row matching this [QuerySingle], if any.
   ///
   /// > [!WARNING]
   /// > When using this method it is impossible to distinguish between
   /// > a result where all values are `null` and zero rows.
-  Future<(A?, B?, C?)> fetchOrNulls() async =>
-      await fetch() ?? (null, null, null);
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<(A?, B?, C?)> fetchOrNulls({RowLock? lock}) async =>
+      await fetch(lock: lock) ?? (null, null, null);
 }
 
 /// Extensions for a query returning at-most one row with
@@ -16378,15 +16583,18 @@ extension QuerySingle4<A, B, C, D>
   /// > [!TIP]
   /// > If you don't care about whether or not the row is `null` or not
   /// > present, you can use the convinience method [fetchOrNulls] instead.
-  Future<(A, B, C, D)?> fetch() async => (await asQuery.fetch()).firstOrNull;
+  Future<(A, B, C, D)?> fetch({RowLock? lock}) async =>
+      (await asQuery.fetch(lock: lock)).firstOrNull;
 
   /// Query the database for the row matching this [QuerySingle], if any.
   ///
   /// > [!WARNING]
   /// > When using this method it is impossible to distinguish between
   /// > a result where all values are `null` and zero rows.
-  Future<(A?, B?, C?, D?)> fetchOrNulls() async =>
-      await fetch() ?? (null, null, null, null);
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<(A?, B?, C?, D?)> fetchOrNulls({RowLock? lock}) async =>
+      await fetch(lock: lock) ?? (null, null, null, null);
 }
 
 /// Extensions for a query returning at-most one row with
@@ -16434,15 +16642,18 @@ extension QuerySingle5<A, B, C, D, E>
   /// > [!TIP]
   /// > If you don't care about whether or not the row is `null` or not
   /// > present, you can use the convinience method [fetchOrNulls] instead.
-  Future<(A, B, C, D, E)?> fetch() async => (await asQuery.fetch()).firstOrNull;
+  Future<(A, B, C, D, E)?> fetch({RowLock? lock}) async =>
+      (await asQuery.fetch(lock: lock)).firstOrNull;
 
   /// Query the database for the row matching this [QuerySingle], if any.
   ///
   /// > [!WARNING]
   /// > When using this method it is impossible to distinguish between
   /// > a result where all values are `null` and zero rows.
-  Future<(A?, B?, C?, D?, E?)> fetchOrNulls() async =>
-      await fetch() ?? (null, null, null, null, null);
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<(A?, B?, C?, D?, E?)> fetchOrNulls({RowLock? lock}) async =>
+      await fetch(lock: lock) ?? (null, null, null, null, null);
 }
 
 /// Extensions for a query returning at-most one row with
@@ -16498,16 +16709,18 @@ extension QuerySingle6<A, B, C, D, E, F>
   /// > [!TIP]
   /// > If you don't care about whether or not the row is `null` or not
   /// > present, you can use the convinience method [fetchOrNulls] instead.
-  Future<(A, B, C, D, E, F)?> fetch() async =>
-      (await asQuery.fetch()).firstOrNull;
+  Future<(A, B, C, D, E, F)?> fetch({RowLock? lock}) async =>
+      (await asQuery.fetch(lock: lock)).firstOrNull;
 
   /// Query the database for the row matching this [QuerySingle], if any.
   ///
   /// > [!WARNING]
   /// > When using this method it is impossible to distinguish between
   /// > a result where all values are `null` and zero rows.
-  Future<(A?, B?, C?, D?, E?, F?)> fetchOrNulls() async =>
-      await fetch() ?? (null, null, null, null, null, null);
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<(A?, B?, C?, D?, E?, F?)> fetchOrNulls({RowLock? lock}) async =>
+      await fetch(lock: lock) ?? (null, null, null, null, null, null);
 }
 
 /// Extensions for a query returning at-most one row with
@@ -16576,16 +16789,18 @@ extension QuerySingle7<A, B, C, D, E, F, G>
   /// > [!TIP]
   /// > If you don't care about whether or not the row is `null` or not
   /// > present, you can use the convinience method [fetchOrNulls] instead.
-  Future<(A, B, C, D, E, F, G)?> fetch() async =>
-      (await asQuery.fetch()).firstOrNull;
+  Future<(A, B, C, D, E, F, G)?> fetch({RowLock? lock}) async =>
+      (await asQuery.fetch(lock: lock)).firstOrNull;
 
   /// Query the database for the row matching this [QuerySingle], if any.
   ///
   /// > [!WARNING]
   /// > When using this method it is impossible to distinguish between
   /// > a result where all values are `null` and zero rows.
-  Future<(A?, B?, C?, D?, E?, F?, G?)> fetchOrNulls() async =>
-      await fetch() ?? (null, null, null, null, null, null, null);
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<(A?, B?, C?, D?, E?, F?, G?)> fetchOrNulls({RowLock? lock}) async =>
+      await fetch(lock: lock) ?? (null, null, null, null, null, null, null);
 }
 
 /// Extensions for a query returning at-most one row with
@@ -16669,16 +16884,21 @@ extension QuerySingle8<A, B, C, D, E, F, G, H>
   /// > [!TIP]
   /// > If you don't care about whether or not the row is `null` or not
   /// > present, you can use the convinience method [fetchOrNulls] instead.
-  Future<(A, B, C, D, E, F, G, H)?> fetch() async =>
-      (await asQuery.fetch()).firstOrNull;
+  Future<(A, B, C, D, E, F, G, H)?> fetch({RowLock? lock}) async =>
+      (await asQuery.fetch(lock: lock)).firstOrNull;
 
   /// Query the database for the row matching this [QuerySingle], if any.
   ///
   /// > [!WARNING]
   /// > When using this method it is impossible to distinguish between
   /// > a result where all values are `null` and zero rows.
-  Future<(A?, B?, C?, D?, E?, F?, G?, H?)> fetchOrNulls() async =>
-      await fetch() ?? (null, null, null, null, null, null, null, null);
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<(A?, B?, C?, D?, E?, F?, G?, H?)> fetchOrNulls({
+    RowLock? lock,
+  }) async =>
+      await fetch(lock: lock) ??
+      (null, null, null, null, null, null, null, null);
 }
 
 /// Extension methods for a statement returning zero or more rows with

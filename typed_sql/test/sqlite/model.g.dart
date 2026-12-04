@@ -1823,12 +1823,19 @@ extension QueryOwnerPackageNamed<A, B>
       (a, b) => builder((owner: a, package: b));
 
   /// Query the database for rows in this [Query] as a [Stream].
-  Stream<({A owner, B package})> stream() async* {
-    yield* _asPositionalQuery.stream().map((e) => (owner: e.$1, package: e.$2));
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Stream<({A owner, B package})> stream({RowLock? lock}) async* {
+    yield* _asPositionalQuery
+        .stream(lock: lock)
+        .map((e) => (owner: e.$1, package: e.$2));
   }
 
   /// Query the database for rows in this [Query] as a [List].
-  Future<List<({A owner, B package})>> fetch() async => await stream().toList();
+  ///
+  /// If [lock] is given, the selected rows are locked, see [RowLock].
+  Future<List<({A owner, B package})>> fetch({RowLock? lock}) async =>
+      await stream(lock: lock).toList();
 
   /// Offset [Query] using `OFFSET` clause.
   ///

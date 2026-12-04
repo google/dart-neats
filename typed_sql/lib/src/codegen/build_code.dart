@@ -1612,10 +1612,11 @@ Iterable<Spec> buildRecord(ParsedRecord record) sync* {
           (b) => b
             ..name = 'stream'
             ..documentation(docs.streamQuery)
+            ..optionalParameters.add(docs.lockParameter)
             ..returns = refer('Stream<${record.returnType}>')
             ..modifier = MethodModifier.asyncStar
             ..body = Code('''
-            yield* _asPositionalQuery.stream().map((e) => (${record.fields.mapIndexed(
+            yield* _asPositionalQuery.stream(lock: lock).map((e) => (${record.fields.mapIndexed(
               (i, f) => '$f: e.\$${i + 1}',
             ).join(', ')},));
           '''),
@@ -1626,10 +1627,11 @@ Iterable<Spec> buildRecord(ParsedRecord record) sync* {
           (b) => b
             ..name = 'fetch'
             ..documentation(docs.fetchQuery)
+            ..optionalParameters.add(docs.lockParameter)
             ..returns = refer('Future<List<${record.returnType}>>')
             ..modifier = MethodModifier.async
             ..lambda = true
-            ..body = Code('await stream().toList()'),
+            ..body = Code('await stream(lock: lock).toList()'),
         ),
       )
       ..methods.add(

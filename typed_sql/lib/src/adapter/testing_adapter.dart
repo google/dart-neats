@@ -74,16 +74,22 @@ Future<DatabaseAdapter> postgresTestingDatabaseAdapter({
 
   await admin.execute('CREATE DATABASE "$testdb"');
 
-  final pool = Pool<Never>.withEndpoints([
-    Endpoint(
-      host: address,
-      port: port,
-      database: testdb,
-      username: user,
-      password: password,
-      isUnixSocket: isUnixSocket,
+  final pool = Pool<Never>.withEndpoints(
+    [
+      Endpoint(
+        host: address,
+        port: port,
+        database: testdb,
+        username: user,
+        password: password,
+        isUnixSocket: isUnixSocket,
+      ),
+    ],
+    settings: const PoolSettings(
+      sslMode: SslMode.disable,
+      maxConnectionCount: 4,
     ),
-  ], settings: const PoolSettings(sslMode: SslMode.disable));
+  );
 
   var closing = false;
   final closed = Completer<void>();

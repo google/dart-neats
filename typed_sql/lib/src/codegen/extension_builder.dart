@@ -557,6 +557,7 @@ Iterable<Spec> _buildQueryExtension(int i) sync* {
           (b) => b
             ..name = 'stream'
             ..documentation(docs.streamQuery)
+            ..optionalParameters.add(docs.lockParameter)
             ..returns = refer(
               // Query1 return A, while Query2 returns (A, B)
               'Stream<${i == 1 ? typeArg[0] : '(${typeArg.take(i).join(',')})'}>',
@@ -570,7 +571,7 @@ Iterable<Spec> _buildQueryExtension(int i) sync* {
                   (i) =>
                       'final decode${i + 1} = _expressions.\$${i + 1}._decode;',
                 ),
-                'final task = _context._dialect.select(SelectStatement._(from));',
+                'final task = _context._dialect.select(SelectStatement._(from, lock: lock));',
                 'await for (final row in _context._query(task)) {',
                 if (i == 1) ...[
                   'yield decode1(row) as ${typeArg[0]};',
@@ -591,13 +592,14 @@ Iterable<Spec> _buildQueryExtension(int i) sync* {
           (b) => b
             ..name = 'fetch'
             ..documentation(docs.fetchQuery)
+            ..optionalParameters.add(docs.lockParameter)
             ..returns = refer(
               // Query1 return A, while Query2 returns (A, B)
               'Future<List<${i == 1 ? typeArg[0] : '(${typeArg.take(i).join(',')})'}>>',
             )
             ..modifier = MethodModifier.async
             ..lambda = true
-            ..body = Code('await stream().toList()'),
+            ..body = Code('await stream(lock: lock).toList()'),
         ),
       ]),
   );
@@ -693,22 +695,24 @@ Iterable<Spec> _buildOrderedQueryExtensions(int i) sync* {
     (b) => b
       ..name = 'fetch'
       ..documentation(docs.fetchQuery)
+      ..optionalParameters.add(docs.lockParameter)
       ..returns = refer(
         'Future<List<${i == 1 ? typeArg[0] : '(${typeArg.take(i).join(',')})'}>>',
       )
       ..lambda = true
-      ..body = Code('_query.fetch()'),
+      ..body = Code('_query.fetch(lock: lock)'),
   );
 
   Method stream() => Method(
     (b) => b
       ..name = 'stream'
       ..documentation(docs.streamQuery)
+      ..optionalParameters.add(docs.lockParameter)
       ..returns = refer(
         'Stream<${i == 1 ? typeArg[0] : '(${typeArg.take(i).join(',')})'}>',
       )
       ..lambda = true
-      ..body = Code('_query.stream()'),
+      ..body = Code('_query.stream(lock: lock)'),
   );
 
   Method first() => Method(
@@ -1145,25 +1149,27 @@ Spec _buildSingleQueryExtension(int i) {
                     ? docs.fetchQuerySingleWithFetchOrNullsTip
                     : docs.fetchQuerySingle,
               )
+              ..optionalParameters.add(docs.lockParameter)
               ..returns = refer(
                 'Future<${i == 1 ? typeArg[0] : '(${typeArg.take(i).join(',')})'}?>',
               )
               ..modifier = MethodModifier.async
               ..lambda = true
-              ..body = Code('(await asQuery.fetch()).firstOrNull'),
+              ..body = Code('(await asQuery.fetch(lock: lock)).firstOrNull'),
           ),
           if (i > 1)
             Method(
               (b) => b
                 ..name = 'fetchOrNulls'
                 ..documentation(docs.fetchOrNullsQuerySingle)
+                ..optionalParameters.add(docs.lockParameter)
                 ..returns = refer(
                   'Future<(${List.generate(i, (i) => '${typeArg[i]}?').join(',')})>',
                 )
                 ..modifier = MethodModifier.async
                 ..lambda = true
                 ..body = Code(
-                  'await fetch() ?? (${List.generate(i, (i) => 'null').join(',')})',
+                  'await fetch(lock: lock) ?? (${List.generate(i, (i) => 'null').join(',')})',
                 ),
             ),
         ],

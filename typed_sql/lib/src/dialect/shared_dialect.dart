@@ -67,3 +67,18 @@ Iterable<String> createIndexStatements(
     ].join(' ');
   });
 }
+
+/// Row-lock suffix (with leading space) for [statement], or `''` if unlocked.
+///
+/// Unlockable queries (e.g. `GROUP BY`) are rejected by the database.
+String rowLockClause(SelectStatement statement) {
+  return switch (statement.lock) {
+    null => '',
+    .forUpdate => ' FOR UPDATE',
+    .forShare => ' FOR SHARE',
+    .forUpdateNoWait => ' FOR UPDATE NOWAIT',
+    .forUpdateSkipLocked => ' FOR UPDATE SKIP LOCKED',
+    .forShareNoWait => ' FOR SHARE NOWAIT',
+    .forShareSkipLocked => ' FOR SHARE SKIP LOCKED',
+  };
+}
