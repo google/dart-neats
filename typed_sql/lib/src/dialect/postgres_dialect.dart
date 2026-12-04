@@ -331,7 +331,10 @@ final class _PostgresDialect extends SqlDialect {
   ) {
     final resolver = ExpressionResolver(SqlContext());
     final (sql, columns) = resolver.selectExpression(statement.query);
-    return SingleSqlTask(sql, resolver.context.parameters);
+    return SingleSqlTask(
+      '$sql${rowLockClause(statement)}',
+      resolver.context.parameters,
+    );
   }
 }
 

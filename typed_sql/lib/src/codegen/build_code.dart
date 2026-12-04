@@ -75,22 +75,21 @@ Iterable<Spec> _buildCustomTypeExtensions(ParsedLibrary library) sync* {
           `package:typed_sql`.
         ''')
         // We define a static exprType here, and use it in other parts of the
-            // generated code!
-            ..fields
-            .add(
-              Field(
-                (b) => b
-                  ..name = '_exprType'
-                  ..modifier = FieldModifier.final$
-                  ..static = true
-                  ..assignment = Code('''
+        // generated code!
+        ..fields.add(
+          Field(
+            (b) => b
+              ..name = '_exprType'
+              ..modifier = FieldModifier.final$
+              ..static = true
+              ..assignment = Code('''
               \$ForGeneratedCode.customDataType(
                 $backingTypeExpr,
                 $typeName.fromDatabase,
               )
             '''),
-              ),
-            )
+          ),
+        )
         ..methods.add(
           Method(
             (b) => b
@@ -1613,10 +1612,11 @@ Iterable<Spec> buildRecord(ParsedRecord record) sync* {
           (b) => b
             ..name = 'stream'
             ..documentation(docs.streamQuery)
+            ..optionalParameters.add(docs.lockParameter)
             ..returns = refer('Stream<${record.returnType}>')
             ..modifier = MethodModifier.asyncStar
             ..body = Code('''
-            yield* _asPositionalQuery.stream().map((e) => (${record.fields.mapIndexed(
+            yield* _asPositionalQuery.stream(lock: lock).map((e) => (${record.fields.mapIndexed(
               (i, f) => '$f: e.\$${i + 1}',
             ).join(', ')},));
           '''),
@@ -1627,10 +1627,11 @@ Iterable<Spec> buildRecord(ParsedRecord record) sync* {
           (b) => b
             ..name = 'fetch'
             ..documentation(docs.fetchQuery)
+            ..optionalParameters.add(docs.lockParameter)
             ..returns = refer('Future<List<${record.returnType}>>')
             ..modifier = MethodModifier.async
             ..lambda = true
-            ..body = Code('await stream().toList()'),
+            ..body = Code('await stream(lock: lock).toList()'),
         ),
       )
       ..methods.add(

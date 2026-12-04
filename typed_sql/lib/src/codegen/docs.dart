@@ -17,6 +17,8 @@
 /// @docImport 'package:typed_sql/typed_sql.dart';
 library;
 
+import 'package:code_builder/code_builder.dart';
+
 /// Documentation for `.where` on [Query], [SubQuery], [QuerySingle] with
 /// positional and named records.
 ///
@@ -189,22 +191,42 @@ final existsSubQuery = '''
     contains any rows, even if those rows are entirely `null`s.
 ''';
 
+const _lockDoc =
+    'If [lock] is given, the selected rows are locked, see [RowLock].';
+
+/// Optional `lock` parameter of `.stream`, `.fetch` and `.fetchOrNulls`.
+final lockParameter = Parameter(
+  (b) => b
+    ..name = 'lock'
+    ..named = true
+    ..type = refer('RowLock?'),
+);
+
 /// Documentation for `.stream` on [Query] with positional and named records.
-final streamQuery = '''
+final streamQuery =
+    '''
     Query the database for rows in this [Query] as a [Stream].
+
+    $_lockDoc
 ''';
 
 /// Documentation for `.fetch` on [Query] with positional and named records.
-final fetchQuery = '''
+final fetchQuery =
+    '''
     Query the database for rows in this [Query] as a [List].
+
+    $_lockDoc
 ''';
 
 /// Documentation for `.fetch` on [QuerySingle].
-final fetchQuerySingle = '''
+final fetchQuerySingle =
+    '''
     Query the database for the row matching this [QuerySingle], if any.
 
     This returns at-most a single row because [QuerySingle] represents a [Query]
     containing at-most one row.
+
+    $_lockDoc
 ''';
 
 /// Documentation for `.fetch` on [QuerySingle] when `.fetchOrNulls` is also
@@ -221,12 +243,15 @@ final fetchQuerySingleWithFetchOrNullsTip = '''
 ''';
 
 /// Documentation for `.fetch` on [QuerySingle].
-final fetchOrNullsQuerySingle = '''
+final fetchOrNullsQuerySingle =
+    '''
     Query the database for the row matching this [QuerySingle], if any.
 
     > [!WARNING]
     > When using this method it is impossible to distinguish between
     > a result where all values are `null` and zero rows.
+
+    $_lockDoc
 ''';
 
 /// Documentation for `.union` on [Query] and [SubQuery].

@@ -1,3 +1,6 @@
+## 0.1.15
+* Support row-level locks through the optional `lock` parameter of `.fetch()`, `.stream()` and `.fetchOrNulls()`.
+
 ## 0.1.14
  * Support `upsertValue` as a shortcut to `insertValue` + `onConflict` + `update`.
  * Support `upsert` as a shortcut to `insert` + `onConflict` + `update`.

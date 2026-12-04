@@ -329,7 +329,11 @@ final class _MysqlSqlDialect extends SqlDialect {
   ) {
     final resolver = ExpressionResolver(StatmentContext());
     final (sql, columns) = resolver.selectExpression(statement.query);
-    return SingleSqlTask(sql, resolver.context.parameters);
+    // TODO: MariaDB needs `LOCK IN SHARE MODE` instead of `FOR SHARE`.
+    return SingleSqlTask(
+      '$sql${rowLockClause(statement)}',
+      resolver.context.parameters,
+    );
   }
 }
 

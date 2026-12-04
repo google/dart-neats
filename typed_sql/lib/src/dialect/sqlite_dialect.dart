@@ -314,6 +314,10 @@ final class _Sqlite extends SqlDialect {
   SqlTask select(
     SelectStatement statement,
   ) {
+    final lock = statement.lock;
+    if (lock != null) {
+      throw UnsupportedError('SQLite does not support row locks ($lock).');
+    }
     final resolver = ExpressionResolver(StatmentContext());
     final (sql, columns) = resolver.selectExpression(statement.query);
     return SingleSqlTask(sql, resolver.context.parameters);
