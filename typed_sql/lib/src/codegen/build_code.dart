@@ -1286,7 +1286,13 @@ Iterable<Spec> buildTable(ParsedTable table, ParsedSchema schema) sync* {
             ...relatedReferencedFrom.map(
               (ref) => Method(
                 (b) => b
-                  ..name = 'using${upperCamelCase(ref.fk.name!)}'
+                  // A self-referencing foreign key also gets a foreign-key-side
+                  // method (generated below) named after `fk.name`. Name this
+                  // referenced-side method after `fk.as` instead, so the two
+                  // don't clash.
+                  ..name = relatedTable == table
+                      ? 'using${upperCamelCase(ref.fk.as!)}'
+                      : 'using${upperCamelCase(ref.fk.name!)}'
                   ..documentation('''
                   Join using the `${ref.fk.name!}` _foreign key_.
 
