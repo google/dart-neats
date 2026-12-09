@@ -14,10 +14,12 @@
 
 import 'dart:io' show Directory;
 
+import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/result.dart';
 
+import '../checks_ext.dart';
 import '../test_project.dart';
 
 void main() {
@@ -43,8 +45,10 @@ void main() {
 
   test('without vendored packages', () async {
     await app(vendorYaml: '{}').create();
-    expect(await status(), isEmpty);
-    expect((await project.run(['status'])).out, 'No vendored packages.\n');
+    await check(status()).completes((it) => it.isEmpty());
+    await check(
+      project.run(['status']),
+    ).completes((it) => it.out.equals('No vendored packages.\n'));
   });
 
   test('reports the state of each package', () async {
@@ -57,14 +61,14 @@ vendored_dependencies:
 ''',
     ).create();
     var foo = (await status()).single;
-    expect(foo.name, 'foo');
-    expect(foo.package, 'foo');
-    expect(foo.state, PackageState.notVendored);
+    check(foo.name).equals('foo');
+    check(foo.package).equals('foo');
+    check(foo.state).equals(PackageState.notVendored);
 
-    expect((await project.run(['sync'])).exitCode, 0);
+    await check(project.run(['sync'])).completes((it) => it.exitCode.equals(0));
     foo = (await status()).single;
-    expect(foo.state, PackageState.upToDate);
-    expect(foo.editedFiles, isEmpty);
+    check(foo.state).equals(PackageState.upToDate);
+    check(foo.editedFiles).isEmpty();
 
     project.write('vendor.yaml', '''
 vendored_dependencies:
@@ -76,13 +80,18 @@ vendored_dependencies:
     package: bar
     version: 2.0.0
 ''');
-    expect((await status()).map((p) => (p.name, p.package, p.state)), [
+    check(
+      (await status()).map((p) => (p.name, p.package, p.state)),
+    ).deepEquals([
       ('foo', 'foo', PackageState.outOfDate),
       ('my_bar', 'bar', PackageState.notVendored),
     ]);
 
     project.write('vendor.yaml', '{}');
-    expect((await status()).single.state, PackageState.removed);
+    await check(status()).completes(
+      (it) =>
+          it.single.has((p) => p.state, 'state').equals(PackageState.removed),
+    );
   });
 
   test('reports edited files', () async {
@@ -94,7 +103,7 @@ vendored_dependencies:
     version: 1.0.0
 ''',
     ).create();
-    expect((await project.run(['sync'])).exitCode, 0);
+    await check(project.run(['sync'])).completes((it) => it.exitCode.equals(0));
     project.write(
       'lib/src/third_party/foo/lib/foo.dart',
       'void foo() {} // x\n',
@@ -106,20 +115,18 @@ vendored_dependencies:
         Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
       }
       final foo = (await status()).single;
-      expect(foo.editedFiles.map((f) => (f.path, f.kind)), [
+      check(foo.editedFiles.map((f) => (f.path, f.kind))).deepEquals([
         ('lib/foo.dart', FileChangeKind.modified),
         ('lib/new.dart', FileChangeKind.added),
       ]);
     }
 
-    expect(
-      (await project.run(['status'])).out,
-      allOf(
-        contains('foo (package foo): up to date'),
-        contains('  changes that are not in a patch:'),
-        contains('    modified lib/foo.dart'),
-        contains('    added lib/new.dart'),
-      ),
+    await check(project.run(['status'])).completes(
+      (it) => it.out
+        ..contains('foo (package foo): up to date')
+        ..contains('  changes that are not in a patch:')
+        ..contains('    modified lib/foo.dart')
+        ..contains('    added lib/new.dart'),
     );
   });
 
@@ -141,14 +148,15 @@ vendored_dependencies:
       'pubspec.yaml',
       '${project.read('pubspec.yaml')}dependencies:\n  path: ^1.9.0\n',
     );
-    expect((await project.run(['sync'])).exitCode, 0);
+    await check(project.run(['sync'])).completes((it) => it.exitCode.equals(0));
 
     final packages = await status();
-    expect(packages[0].missingDependencies, ['meta']);
-    expect(packages[1].missingDependencies, isEmpty);
-    expect(
-      (await project.run(['status'])).out,
-      contains('  depends on meta, which is neither vendored nor a dependency'),
+    check(packages[0].missingDependencies).deepEquals(['meta']);
+    check(packages[1].missingDependencies).isEmpty();
+    await check(project.run(['status'])).completes(
+      (it) => it.out.contains(
+        '  depends on meta, which is neither vendored nor a dependency',
+      ),
     );
   });
 }

@@ -14,6 +14,7 @@
 
 import 'dart:io' show Directory, File;
 
+import 'package:checks/checks.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:vendor/src/config.dart';
@@ -30,37 +31,36 @@ void main() {
     final lock = VendorLock.fromYaml(
       File('example/vendor.lock').readAsStringSync(),
     );
-    expect(lock.version.toString(), packageVersion);
-    expect(lock.rootPackage, 'example');
-    expect(lock.importRewrites, config.importRewrites);
-    expect(lock.dependencies.keys, config.dependencies.keys);
+    check(lock.version.toString()).equals(packageVersion);
+    check(lock.rootPackage).equals('example');
+    check(lock.importRewrites).deepEquals(config.importRewrites);
+    check(lock.dependencies.keys).deepEquals(config.dependencies.keys);
     for (final MapEntry(key: name, value: dependency)
         in config.dependencies.entries) {
-      expect(lock.dependencies[name]!.differences(dependency), isEmpty);
-      expect(
+      check(lock.dependencies[name]!.differences(dependency)).isEmpty();
+      check(
         Directory('example/lib/src/third_party/$name/lib').existsSync(),
-        isTrue,
-      );
+      ).isTrue();
       for (final slug in dependency.patches) {
         final patch = PatchFile.parse(
           File('example/${patchPath(name, slug)}').readAsBytesSync(),
         );
-        expect(patch.description, isNotEmpty);
-        expect(patch.diff, startsWith('diff --git '));
+        check(patch.description).isNotEmpty();
+        check(patch.diff).startsWith('diff --git ');
       }
     }
   });
 
   test('skills follow the layout of package:skills', () {
     final skills = Directory('skills').listSync().whereType<Directory>();
-    expect(skills, isNotEmpty);
+    check(skills).isNotEmpty();
     for (final skill in skills) {
       final name = p.basename(skill.path);
-      expect(name, startsWith('vendor-'));
+      check(name).startsWith('vendor-');
       final contents = File(p.join(skill.path, 'SKILL.md')).readAsStringSync();
       final frontMatter = loadYaml(contents.split('---')[1]) as Map;
-      expect(frontMatter['name'], name);
-      expect(frontMatter['description'], isNotEmpty);
+      check(frontMatter['name']).equals(name);
+      check(frontMatter['description']).isA<String>().isNotEmpty();
     }
   });
 }

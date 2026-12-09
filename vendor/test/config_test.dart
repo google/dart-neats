@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:vendor/src/config.dart';
 
@@ -19,8 +20,8 @@ void main() {
   test('an empty file is an empty configuration', () {
     for (final yaml in ['', '{}', '# comment\n']) {
       final config = VendorConfig.fromYaml(yaml);
-      expect(config.importRewrites, isEmpty);
-      expect(config.dependencies, isEmpty);
+      check(config.importRewrites).isEmpty();
+      check(config.dependencies).isEmpty();
     }
   });
 
@@ -33,15 +34,15 @@ vendored_dependencies:
     package: foo
     version: 1.2.3-beta+4
 ''');
-    expect(config.importRewrites, {'foo': 'my_foo'});
+    check(config.importRewrites).deepEquals({'foo': 'my_foo'});
     final foo = config.dependencies['my_foo']!;
-    expect(foo.package, 'foo');
+    check(foo.package).equals('foo');
     final source = foo.source as HostedSource;
-    expect(source.version.toString(), '1.2.3-beta+4');
-    expect(source.hostedUrl, isNull);
-    expect(foo.languageVersion, isA<InheritLanguageVersion>());
-    expect(foo.importRewrites, isEmpty);
-    expect(foo.include, defaultInclude);
+    check(source.version.toString()).equals('1.2.3-beta+4');
+    check(source.hostedUrl).isNull();
+    check(foo.languageVersion).isA<InheritLanguageVersion>();
+    check(foo.importRewrites).isEmpty();
+    check(foo.include).deepEquals(defaultInclude);
   });
 
   test('entries with everything', () {
@@ -66,14 +67,13 @@ vendored_dependencies:
     language_version: 3.10
 ''');
     final foo = config.dependencies['foo']!;
-    expect(
+    check(
       (foo.source as HostedSource).hostedUrl,
-      Uri.parse('https://example.com/pub'),
-    );
-    expect(foo.languageVersion, isA<UpstreamLanguageVersion>());
-    expect(foo.importRewrites, {'bar': 'bar'});
-    expect(foo.include, ['lib/**', 'LICENSE']);
-    expect(foo.toJson(), {
+    ).equals(Uri.parse('https://example.com/pub'));
+    check(foo.languageVersion).isA<UpstreamLanguageVersion>();
+    check(foo.importRewrites).deepEquals({'bar': 'bar'});
+    check(foo.include).deepEquals(['lib/**', 'LICENSE']);
+    check(foo.toJson()).deepEquals({
       'package': 'foo',
       'version': '1.0.0',
       'hosted': 'https://example.com/pub',
@@ -82,13 +82,13 @@ vendored_dependencies:
       'include': ['lib/**', 'LICENSE'],
       'patches': ['fix-typo', 'add_feature-2'],
     });
-    expect(config.dependencies['bar']!.patches, isEmpty);
+    check(config.dependencies['bar']!.patches).isEmpty();
 
     // YAML reads 3.10 as the number 3.1, the configuration does not.
     final version =
         config.dependencies['bar']!.languageVersion as ExactLanguageVersion;
-    expect((version.major, version.minor), (3, 10));
-    expect(version.toJson(), '3.10');
+    check((version.major, version.minor)).equals((3, 10));
+    check(version.toJson()).equals('3.10');
   });
 
   test('git sources', () {
@@ -106,51 +106,54 @@ vendored_dependencies:
       path: pkgs/bar
 ''');
     final foo = config.dependencies['foo']!.source as GitSource;
-    expect(foo.url, 'https://example.com/foo.git');
-    expect(foo.ref, isNull);
-    expect(foo.path, '.');
-    expect(foo.toJson(), {
+    check(foo.url).equals('https://example.com/foo.git');
+    check(foo.ref).isNull();
+    check(foo.path).equals('.');
+    check(foo.toJson()).deepEquals({
       'git': {'url': 'https://example.com/foo.git', 'path': '.'},
     });
     final bar = config.dependencies['bar']!.source as GitSource;
-    expect((bar.url, bar.ref, bar.path), ('../bar', 'v1.0.0', 'pkgs/bar'));
-    expect(bar.toJson(), {
+    check((
+      bar.url,
+      bar.ref,
+      bar.path,
+    )).equals(('../bar', 'v1.0.0', 'pkgs/bar'));
+    check(bar.toJson()).deepEquals({
       'git': {'url': '../bar', 'ref': 'v1.0.0', 'path': 'pkgs/bar'},
     });
   });
 
   test('language_version', () {
-    expect(LanguageVersion.parse('inherit'), isA<InheritLanguageVersion>());
-    expect(LanguageVersion.parse('upstream'), isA<UpstreamLanguageVersion>());
-    expect(LanguageVersion.parse('2.19').toJson(), '2.19');
+    check(LanguageVersion.parse('inherit')).isA<InheritLanguageVersion>();
+    check(LanguageVersion.parse('upstream')).isA<UpstreamLanguageVersion>();
+    check(LanguageVersion.parse('2.19').toJson()).equals('2.19');
     for (final invalid in ['', '3', '3.x', '3.5.0', 'latest', '^3.5']) {
-      expect(
+      check(
+        because: invalid,
         () => LanguageVersion.parse(invalid),
-        throwsFormatException,
-        reason: invalid,
-      );
+      ).throws<FormatException>();
     }
     for (final quoted in ['"3.10"', "'3.10'", '3.10']) {
       final config = VendorConfig.fromYaml('''
 vendored_dependencies:
   foo: {package: foo, version: 1.0.0, language_version: $quoted}
 ''');
-      expect(config.dependencies['foo']!.languageVersion.toJson(), '3.10');
+      check(
+        config.dependencies['foo']!.languageVersion.toJson(),
+      ).equals('3.10');
     }
   });
 
   group('invalid configuration', () {
-    void expectInvalid(String yaml, String message) => expect(
-      () => VendorConfig.fromYaml(yaml, sourceUrl: Uri.parse('vendor.yaml')),
-      throwsA(
-        isA<FormatException>().having(
-          (e) => e.toString(),
-          'toString()',
-          allOf(contains(message), contains('vendor.yaml')),
-        ),
-      ),
-      reason: yaml,
-    );
+    void expectInvalid(String yaml, String message) {
+      final error = check(
+        because: yaml,
+        () => VendorConfig.fromYaml(yaml, sourceUrl: Uri.parse('vendor.yaml')),
+      ).throws<FormatException>();
+      error.has((e) => e.toString(), 'toString()')
+        ..contains(message)
+        ..contains('vendor.yaml');
+    }
 
     String entry(String body) => 'vendored_dependencies:\n  foo:\n$body';
 

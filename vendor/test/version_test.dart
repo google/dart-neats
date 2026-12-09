@@ -14,6 +14,7 @@
 
 import 'dart:io' show File;
 
+import 'package:checks/checks.dart';
 import 'package:pubspec_parse/pubspec_parse.dart' show Pubspec;
 import 'package:test/test.dart';
 import 'package:vendor/src/version.dart';
@@ -21,6 +22,6 @@ import 'package:vendor/src/version.dart';
 void main() {
   test('packageVersion is the version in pubspec.yaml', () {
     final pubspec = Pubspec.parse(File('pubspec.yaml').readAsStringSync());
-    expect(packageVersion, pubspec.version.toString());
+    check(packageVersion).equals(pubspec.version.toString());
   });
 }

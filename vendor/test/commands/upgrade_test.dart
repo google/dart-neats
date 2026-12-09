@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/result.dart';
@@ -80,19 +81,17 @@ vendored_dependencies:
 
   test('moves a hosted package to a given version', () async {
     final result = await upgrade(['foo', '1.1.0']);
-    expect(result.packages.single, isA<PackageUpdated>());
-    expect(
+    check(result.packages.single).isA<PackageUpdated>();
+    check(
       project.read('vendor.yaml'),
-      contains('    version: 1.1.0 # to be upgraded\n'),
-    );
-    expect(project.read('vendor.lock'), contains('    version: 1.1.0\n'));
+    ).contains('    version: 1.1.0 # to be upgraded\n');
+    check(project.read('vendor.lock')).contains('    version: 1.1.0\n');
     // The patch is merged into the new version.
-    expect(
+    check(
       project.read(libraryPath),
-      library('1', two: '22', more: '\nint four() => 4;\n'),
-    );
-    expect(await project.verify(), isEmpty);
-    expect(project.warnings, isEmpty);
+    ).equals(library('1', two: '22', more: '\nint four() => 4;\n'));
+    await check(project.verify()).completes((it) => it.isEmpty());
+    check(project.warnings).isEmpty();
   });
 
   test('moves a hosted package to the latest version', () async {
@@ -103,19 +102,16 @@ vendored_dependencies:
     await project.runJson(['sync']);
 
     await upgrade(['foo']);
-    expect(project.read('vendor.lock'), contains('    version: 2.0.0\n'));
+    check(project.read('vendor.lock')).contains('    version: 2.0.0\n');
     // The new version has a dependency that nothing provides.
-    expect(
-      project.warnings,
-      contains(
-        'foo depends on meta, which is neither vendored nor a dependency of '
-        'the root package.',
-      ),
+    check(project.warnings).contains(
+      'foo depends on meta, which is neither vendored nor a dependency of '
+      'the root package.',
     );
 
     // Upgrading again changes nothing.
     final again = await upgrade(['foo']);
-    expect(again.packages.single, isA<PackageUnchanged>());
+    check(again.packages.single).isA<PackageUnchanged>();
   });
 
   test('stops on a conflict that continue resolves', () async {
@@ -128,13 +124,13 @@ vendored_dependencies:
     await project.runJson(['sync']);
 
     final result = await upgrade(['foo', '2.0.0'], exitCode: 1);
-    expect(result.conflict!.patch, 'my-patch');
-    expect(project.read(libraryPath), contains('<<<<<<< HEAD\n'));
+    check(result.conflict!.patch).equals('my-patch');
+    check(project.read(libraryPath)).contains('<<<<<<< HEAD\n');
 
     project.write(libraryPath, library('11 + 0', two: '22'));
     await project.runJson(['continue']);
-    expect(project.read('vendor.lock'), contains('    version: 2.0.0\n'));
-    expect(await project.verify(), isEmpty);
+    check(project.read('vendor.lock')).contains('    version: 2.0.0\n');
+    await check(project.verify()).completes((it) => it.isEmpty());
   });
 
   test('restores vendor.yaml when the upgrade fails', () async {
@@ -147,25 +143,24 @@ vendored_dependencies:
       (<String>[], 'Expected a name and optionally a version.'),
     ]) {
       final result = await project.run(['upgrade', ...arguments]);
-      expect(result.exitCode, isNot(0), reason: '$arguments');
-      expect(result.err, contains(message));
-      expect(project.read('vendor.yaml'), config);
+      check(because: '$arguments', result.exitCode).not((it) => it.equals(0));
+      check(result.err).contains(message);
+      check(project.read('vendor.yaml')).equals(config);
     }
-    expect(await project.verify(), isEmpty);
+    await check(project.verify()).completes((it) => it.isEmpty());
   });
 
   test('refuses to lose changes unless forced', () async {
     project.write(libraryPath, library('1', two: '222'));
     final refused = await project.run(['upgrade', 'foo', '1.1.0']);
-    expect(refused.exitCode, isNot(0));
-    expect(refused.err, contains('has changes that are not in a patch'));
-    expect(project.read('vendor.yaml'), contains('version: 1.0.0'));
+    check(refused.exitCode).not((it) => it.equals(0));
+    check(refused.err).contains('has changes that are not in a patch');
+    check(project.read('vendor.yaml')).contains('version: 1.0.0');
 
     await upgrade(['foo', '1.1.0', '--force']);
-    expect(
+    check(
       project.read(libraryPath),
-      library('1', two: '22', more: '\nint four() => 4;\n'),
-    );
+    ).equals(library('1', two: '22', more: '\nint four() => 4;\n'));
   });
 
   group('git', () {
@@ -187,25 +182,24 @@ vendored_dependencies:
       ref: main
 ''');
       await project.runJson(['sync', '--force']);
-      expect(project.read('vendor.lock'), contains('commit: $first'));
+      check(project.read('vendor.lock')).contains('commit: $first');
     });
 
     test('moves to the commit that the ref names now', () async {
       final second = await upstream.commit([
         d.dir('lib', [d.file('gitpkg.dart', '// second\n')]),
       ]);
-      expect(
+      check(
         ((await project.runJson(['sync'])) as SyncResult).packages.single,
-        isA<PackageUnchanged>(),
-      );
+      ).isA<PackageUnchanged>();
 
       final result = await upgrade(['gitpkg']);
-      expect(result.packages.single, isA<PackageUpdated>());
-      expect(project.read('vendor.lock'), contains('commit: $second'));
+      check(result.packages.single).isA<PackageUpdated>();
+      check(project.read('vendor.lock')).contains('commit: $second');
       await d
           .file('app/lib/src/third_party/gitpkg/lib/gitpkg.dart', '// second\n')
           .validate();
-      expect(await project.verify(), isEmpty);
+      await check(project.verify()).completes((it) => it.isEmpty());
     });
 
     test('moves to a given ref', () async {
@@ -216,11 +210,10 @@ vendored_dependencies:
       await upgrade(['gitpkg']);
 
       await upgrade(['gitpkg', 'v1']);
-      expect(project.read('vendor.yaml'), contains('      ref: v1\n'));
-      expect(
-        project.read('vendor.lock'),
-        allOf(contains('ref: v1'), contains('commit: $first')),
-      );
+      check(project.read('vendor.yaml')).contains('      ref: v1\n');
+      check(project.read('vendor.lock'))
+        ..contains('ref: v1')
+        ..contains('commit: $first');
       await d
           .file('app/lib/src/third_party/gitpkg/lib/gitpkg.dart', '// first\n')
           .validate();

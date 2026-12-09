@@ -15,6 +15,7 @@
 import 'dart:io' show gzip;
 import 'dart:typed_data' show Uint8List;
 
+import 'package:checks/checks.dart';
 import 'package:pub_semver/pub_semver.dart' show Version;
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
@@ -22,6 +23,7 @@ import 'package:vendor/src/context.dart';
 import 'package:vendor/src/exceptions.dart';
 import 'package:vendor/src/source/hosted.dart';
 
+import '../checks_ext.dart';
 import '../test_project.dart';
 
 void main() {
@@ -41,33 +43,28 @@ void main() {
     );
   });
 
-  Matcher failsWith(String message) => throwsA(
-    isA<VendorFailure>().having((e) => e.message, 'message', contains(message)),
-  );
-
   test('listVersions()', () async {
     for (final url in [
       project.server.url,
       Uri.parse('${project.server.url}/'),
     ]) {
       final listing = await listVersions(project.context, url, 'foo');
-      expect(listing.latest, Version(1, 1, 0));
-      expect(
-        {
-          for (final MapEntry(key: version, value: listed)
-              in listing.versions.entries)
-            '$version': (listed.archiveUrl.path, listed.archiveSha256),
-        },
-        {
-          for (final version in ['1.0.0', '1.1.0', '2.0.0-dev'])
-            version: (
-              '/archives/foo-$version.tar.gz',
-              project.server.archiveHash('foo', version),
-            ),
-        },
-      );
+      check(listing.latest).equals(Version(1, 1, 0));
+      check({
+        for (final MapEntry(key: version, value: listed)
+            in listing.versions.entries)
+          '$version': (listed.archiveUrl.path, listed.archiveSha256),
+      }).deepEquals({
+        for (final version in ['1.0.0', '1.1.0', '2.0.0-dev'])
+          version: (
+            '/archives/foo-$version.tar.gz',
+            project.server.archiveHash('foo', version),
+          ),
+      });
     }
-    expect(project.server.requests, ['api/packages/foo', 'api/packages/foo']);
+    check(
+      project.server.requests,
+    ).deepEquals(['api/packages/foo', 'api/packages/foo']);
   });
 
   test('listVersions() without archive hashes', () async {
@@ -77,26 +74,29 @@ void main() {
       project.server.url,
       'foo',
     );
-    expect(
+    check(
       listing.versions.values.map((v) => v.archiveSha256),
-      everyElement(isNull),
-    );
+    ).every((it) => it.isNull());
   });
 
   test('listVersions() with an archive that is not downloaded', () async {
     for (final archiveUrl in ['/archives/foo-1.0.0.tar.gz', 'file:///foo']) {
       project.server.archiveUrl = archiveUrl;
-      await expectLater(
+      await check(
         listVersions(project.context, project.server.url, 'foo'),
-        failsWith('Unable to understand the versions of foo'),
+      ).throws<VendorFailure>(
+        (it) => it.message.contains('Unable to understand the versions of foo'),
       );
     }
   });
 
   test('listVersions() of a package that does not exist', () async {
-    expect(
+    await check(
       listVersions(project.context, project.server.url, 'missing'),
-      failsWith('Package missing does not exist on ${project.server.url}.'),
+    ).throws<VendorFailure>(
+      (it) => it.message.contains(
+        'Package missing does not exist on ${project.server.url}.',
+      ),
     );
   });
 
@@ -105,15 +105,16 @@ void main() {
       project.context,
       project.server.url.resolve('/archives/foo-1.0.0.tar.gz'),
     );
-    expect(archive, project.server.archive('foo', '1.0.0'));
-    expect(archiveSha256(archive), project.server.archiveHash('foo', '1.0.0'));
+    check(archive).deepEquals(project.server.archive('foo', '1.0.0'));
+    check(
+      archiveSha256(archive),
+    ).equals(project.server.archiveHash('foo', '1.0.0'));
   });
 
   test('downloadArchive() of an archive that does not exist', () async {
     final url = project.server.url.resolve('/archives/foo-9.9.9.tar.gz');
-    expect(
-      downloadArchive(project.context, url),
-      failsWith('Unable to download $url: status 404'),
+    await check(downloadArchive(project.context, url)).throws<VendorFailure>(
+      (it) => it.message.contains('Unable to download $url: status 404'),
     );
   });
 
@@ -135,7 +136,7 @@ void main() {
       d.nothing('.dart_tool'),
     ]).validate();
     // The archive given is the one extracted.
-    expect(project.server.requests, isEmpty);
+    check(project.server.requests).isEmpty();
     // The cache of the user is left alone.
     await d.nothing('pub-cache').validate();
   });
@@ -177,7 +178,7 @@ void main() {
   });
 
   test('unpackArchive() of bytes that are not an archive', () async {
-    expect(
+    await check(
       unpackArchive(
         project.context,
         package: 'foo',
@@ -185,7 +186,8 @@ void main() {
         archive: Uint8List.fromList(gzip.encode([1, 2, 3])),
         destination: d.path('out'),
       ),
-      failsWith('Unable to extract the archive of foo 1.0.0'),
+    ).throws<VendorFailure>(
+      (it) => it.message.contains('Unable to extract the archive of foo 1.0.0'),
     );
   });
 }

@@ -12,12 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'package:checks/checks.dart';
 import 'package:pub_semver/pub_semver.dart' show Version, VersionConstraint;
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/exceptions.dart';
 import 'package:vendor/src/pub.dart';
 
+import 'checks_ext.dart';
 import 'test_project.dart';
 
 void main() {
@@ -41,16 +43,22 @@ void main() {
   test('resolvedVersion()', () async {
     await app(dependencies: {'foo': '1.0.0'}).create();
     final ctx = project.context;
-    expect(await ctx.resolvedVersion('foo'), Version(1, 0, 0));
+    await check(
+      ctx.resolvedVersion('foo'),
+    ).completes((it) => it.equals(Version(1, 0, 0)));
     // Transitive dependencies are resolved too.
-    expect(await ctx.resolvedVersion('bar'), Version(1, 2, 0));
-    expect(await ctx.resolvedVersion('missing'), isNull);
-    expect(await ctx.resolvedVersion('myapp'), isNull);
+    await check(
+      ctx.resolvedVersion('bar'),
+    ).completes((it) => it.equals(Version(1, 2, 0)));
+    await check(ctx.resolvedVersion('missing')).completes((it) => it.isNull());
+    await check(ctx.resolvedVersion('myapp')).completes((it) => it.isNull());
   });
 
   test('resolvedVersion() when the dependencies do not resolve', () async {
     await app(dependencies: {'missing': '^1.0.0'}).create();
-    expect(await project.context.resolvedVersion('foo'), isNull);
+    await check(
+      project.context.resolvedVersion('foo'),
+    ).completes((it) => it.isNull());
   });
 
   test('pubAdd(), pubRemove() and pubGet()', () async {
@@ -58,21 +66,14 @@ void main() {
     final ctx = project.context;
 
     await ctx.pubAdd(['foo:^1.0.0']);
-    expect(project.read('pubspec.yaml'), contains('  foo: ^1.0.0\n'));
+    check(project.read('pubspec.yaml')).contains('  foo: ^1.0.0\n');
     await ctx.pubRemove(['bar']);
-    expect(project.read('pubspec.yaml'), isNot(contains('  bar:')));
+    check(project.read('pubspec.yaml')).not((it) => it.contains('  bar:'));
     await ctx.pubGet();
     await d.file('app/pubspec.lock', contains('foo')).validate();
 
-    await expectLater(
-      ctx.pubAdd(['missing:^1.0.0']),
-      throwsA(
-        isA<VendorFailure>().having(
-          (e) => e.message,
-          'message',
-          startsWith('`dart pub add missing:^1.0.0` failed:\n'),
-        ),
-      ),
+    await check(ctx.pubAdd(['missing:^1.0.0'])).throws<VendorFailure>(
+      (it) => it.message.startsWith('`dart pub add missing:^1.0.0` failed:\n'),
     );
   });
 
@@ -87,11 +88,11 @@ void main() {
     await ctx.pubRemove(['bar']);
 
     ctx.restorePubspec(withLock);
-    expect(project.read('pubspec.yaml'), contains('  foo: ^1.0.0\n'));
-    expect(project.read('pubspec.lock'), contains('bar'));
+    check(project.read('pubspec.yaml')).contains('  foo: ^1.0.0\n');
+    check(project.read('pubspec.lock')).contains('bar');
 
     ctx.restorePubspec(withoutLock);
-    expect(project.read('pubspec.yaml'), pubspec);
+    check(project.read('pubspec.yaml')).equals(pubspec);
     await d.nothing('app/pubspec.lock').validate();
   });
 
@@ -115,20 +116,15 @@ environment:
         VersionConstraint.parse(current.replaceAll("'", '')),
         Version(3, 8, 0),
       );
-      expect(constraint, expected, reason: current);
-      expect(
+      check(because: current, constraint).equals(expected);
+      check(project.read('pubspec.yaml'))
+        ..startsWith('name: myapp # the app\n\nenvironment:\n  sdk: ')
+        ..contains(expected)
+        ..endsWith(' # the SDK\n');
+      check(
+        because: current,
         project.read('pubspec.yaml'),
-        allOf(
-          startsWith('name: myapp # the app\n\nenvironment:\n  sdk: '),
-          contains(expected),
-          endsWith(' # the SDK\n'),
-        ),
-      );
-      expect(
-        project.read('pubspec.yaml'),
-        isNot(contains('3.5.0')),
-        reason: current,
-      );
+      ).not((it) => it.contains('3.5.0'));
     }
   });
 
@@ -146,8 +142,8 @@ environment:
           VersionConstraint.parse(current.replaceAll("'", '')),
           Version(3, 8, 0),
         );
-        expect(constraint, isNull, reason: current);
-        expect(project.read('pubspec.yaml'), pubspec);
+        check(because: current, constraint).isNull();
+        check(project.read('pubspec.yaml')).equals(pubspec);
       }
     },
   );
@@ -167,8 +163,10 @@ environment:
     ).create();
     final ctx = project.context;
     await ctx.pubGet();
-    expect(await ctx.analysisErrors('lib/bad'), 2);
-    expect(await ctx.analysisErrors('lib/good.dart'), 0);
-    expect(await ctx.analysisErrors('.'), 2);
+    await check(ctx.analysisErrors('lib/bad')).completes((it) => it.equals(2));
+    await check(
+      ctx.analysisErrors('lib/good.dart'),
+    ).completes((it) => it.equals(0));
+    await check(ctx.analysisErrors('.')).completes((it) => it.equals(2));
   });
 }

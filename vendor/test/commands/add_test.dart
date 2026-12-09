@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/config.dart';
@@ -82,12 +83,12 @@ void main() => print(foo());
     ).create();
 
     final result = await add(['foo']);
-    expect(result.name, 'foo');
-    expect(result.entry, containsPair('version', '1.0.0'));
-    expect(result.addedDependencies, ['bar']);
-    expect(result.removedDependency, isTrue);
-    expect(result.sdkConstraint, isNull);
-    expect(result.rewrittenFiles, ['bin/main.dart']);
+    check(result.name).equals('foo');
+    check(result.entry)['version'].equals('1.0.0');
+    check(result.addedDependencies).deepEquals(['bar']);
+    check(result.removedDependency).isTrue();
+    check(result.sdkConstraint).isNull();
+    check(result.rewrittenFiles).deepEquals(['bin/main.dart']);
 
     await d.dir('app', [
       d.file('vendor.yaml', '''
@@ -119,42 +120,38 @@ dependencies:
     ]).validate();
 
     // The root package analyzes with the vendored copy.
-    expect(await project.context.analysisErrors('.'), 0);
-    expect(await project.verify(), isEmpty);
-    expect(
+    await check(
+      project.context.analysisErrors('.'),
+    ).completes((it) => it.equals(0));
+    await check(project.verify()).completes((it) => it.isEmpty());
+    check(
       (await project.runJson(['status']) as StatusResult)
           .packages
           .single
           .missingDependencies,
-      isEmpty,
-    );
+    ).isEmpty();
   });
 
   test('vendors the latest version of a package that is not used', () async {
     await app().create();
     final result = await add(['foo']);
-    expect(result.entry, containsPair('version', '1.1.0'));
-    expect(result.removedDependency, isFalse);
-    expect(result.rewrittenFiles, isEmpty);
-    expect(project.read('pubspec.yaml'), contains('  bar: ^1.0.0\n'));
-    expect(
+    check(result.entry)['version'].equals('1.1.0');
+    check(result.removedDependency).isFalse();
+    check(result.rewrittenFiles).isEmpty();
+    check(project.read('pubspec.yaml')).contains('  bar: ^1.0.0\n');
+    check(
       project.read('lib/src/third_party/foo/lib/foo.dart'),
-      contains('bar() + 1'),
-    );
+    ).contains('bar() + 1');
   });
 
   test('vendors a given version under a given name', () async {
     await app(dependencies: {'foo': '^1.0.0'}).create();
     final result = await add(['foo:1.0.0', '--name', 'old_foo']);
-    expect(result.name, 'old_foo');
-    expect(result.entry, containsPair('version', '1.0.0'));
-    expect(
-      project.read('vendor.yaml'),
-      allOf(
-        contains('  old_foo:\n    package: foo\n    version: 1.0.0\n'),
-        contains('import_rewrites:\n  foo: old_foo\n'),
-      ),
-    );
+    check(result.name).equals('old_foo');
+    check(result.entry)['version'].equals('1.0.0');
+    check(project.read('vendor.yaml'))
+      ..contains('  old_foo:\n    package: foo\n    version: 1.0.0\n')
+      ..contains('import_rewrites:\n  foo: old_foo\n');
     await d.dir('app/lib/src/third_party', [
       d.dir('old_foo/lib', [d.file('foo.dart', contains('bar();'))]),
       d.nothing('foo'),
@@ -170,13 +167,15 @@ dependencies:
     ).create();
 
     final result = await add(['foo:1.0.0', '--no-rewrite', '--name', 'foo1']);
-    expect(result.removedDependency, isFalse);
-    expect(result.rewrittenFiles, isEmpty);
-    expect(project.read('vendor.yaml'), isNot(contains('import_rewrites')));
-    expect(project.read('pubspec.yaml'), contains('  foo: ^1.0.0\n'));
-    expect(project.read('bin/main.dart'), usesFoo);
+    check(result.removedDependency).isFalse();
+    check(result.rewrittenFiles).isEmpty();
+    check(
+      project.read('vendor.yaml'),
+    ).not((it) => it.contains('import_rewrites'));
+    check(project.read('pubspec.yaml')).contains('  foo: ^1.0.0\n');
+    check(project.read('bin/main.dart')).equals(usesFoo);
     await d.dir('app/lib/src/third_party/foo1/lib').validate();
-    expect(await project.verify(), isEmpty);
+    await check(project.verify()).completes((it) => it.isEmpty());
   });
 
   test('rewrites a dependency that is vendored already', () async {
@@ -184,18 +183,20 @@ dependencies:
     await add(['bar:1.0.0', '--name', 'my_bar']);
     final result = await add(['foo']);
 
-    expect(result.addedDependencies, isEmpty);
-    expect(result.entry, containsPair('import_rewrites', {'bar': 'my_bar'}));
-    expect(
+    check(result.addedDependencies).isEmpty();
+    check(result.entry)['import_rewrites']
+        .isA<Map<String, Object?>>()
+        .deepEquals({'bar': 'my_bar'});
+    check(
       project.read('vendor.yaml'),
-      contains('    import_rewrites:\n      bar: my_bar\n'),
-    );
-    expect(
+    ).contains('    import_rewrites:\n      bar: my_bar\n');
+    check(
       project.read('lib/src/third_party/foo/lib/foo.dart'),
-      contains("import 'package:myapp/src/third_party/my_bar/lib/bar.dart';"),
-    );
-    expect(project.read('pubspec.yaml'), isNot(contains('bar')));
-    expect(await project.context.analysisErrors('.'), 0);
+    ).contains("import 'package:myapp/src/third_party/my_bar/lib/bar.dart';");
+    check(project.read('pubspec.yaml')).not((it) => it.contains('bar'));
+    await check(
+      project.context.analysisErrors('.'),
+    ).completes((it) => it.equals(0));
   });
 
   test(
@@ -203,22 +204,19 @@ dependencies:
     () async {
       await app().create();
       await project.context.pubAdd(['dev:bar:1.0.0']);
-      expect(
+      check(
         project.read('pubspec.yaml'),
-        contains('dev_dependencies:\n  bar: 1.0.0\n'),
-      );
+      ).contains('dev_dependencies:\n  bar: 1.0.0\n');
 
       final result = await add(['foo']);
-      expect(result.addedDependencies, ['bar']);
+      check(result.addedDependencies).deepEquals(['bar']);
       // With the constraint that it had.
-      expect(
-        project.read('pubspec.yaml'),
-        allOf(
-          contains('\ndependencies:\n  bar: 1.0.0\n'),
-          isNot(contains('dev_dependencies')),
-        ),
-      );
-      expect(await project.context.analysisErrors('.'), 0);
+      check(project.read('pubspec.yaml'))
+        ..contains('\ndependencies:\n  bar: 1.0.0\n')
+        ..not((it) => it.contains('dev_dependencies'));
+      await check(
+        project.context.analysisErrors('.'),
+      ).completes((it) => it.equals(0));
     },
   );
 
@@ -239,12 +237,13 @@ dependencies:
     await app().create();
 
     final result = await add(['needs_baz']);
-    expect(result.addedDependencies, ['baz']);
-    expect(
+    check(result.addedDependencies).deepEquals(['baz']);
+    check(
       project.read('pubspec.yaml'),
-      contains('  baz:\n    hosted: ${other.url}\n    version: ^1.0.0\n'),
-    );
-    expect(await project.context.analysisErrors('.'), 0);
+    ).contains('  baz:\n    hosted: ${other.url}\n    version: ^1.0.0\n');
+    await check(
+      project.context.analysisErrors('.'),
+    ).completes((it) => it.equals(0));
   });
 
   test(
@@ -271,32 +270,35 @@ void main() => print(foo() + bar());
 
       // The vendored foo imports package:bar from pub.
       final result = await add(['bar']);
-      expect(result.removedDependency, isFalse);
-      expect(result.rewrittenFiles, ['bin/main.dart']);
-      expect(project.read('pubspec.yaml'), contains('  bar: ^1.0.0\n'));
-      expect(
-        project.warnings.single,
+      check(result.removedDependency).isFalse();
+      check(result.rewrittenFiles).deepEquals(['bin/main.dart']);
+      check(project.read('pubspec.yaml')).contains('  bar: ^1.0.0\n');
+      check(project.warnings.single).equals(
         'foo still uses package:bar from pub, which stays in pubspec.yaml. Add '
         '"bar: bar" to the import_rewrites of its entry in vendor.yaml to use '
         'the vendored copy.',
       );
-      expect(await project.context.analysisErrors('.'), 0);
-      expect(
+      await check(
+        project.context.analysisErrors('.'),
+      ).completes((it) => it.equals(0));
+      check(
         (await project.runJson(['status']) as StatusResult).packages.map(
           (p) => p.missingDependencies,
         ),
-        everyElement(isEmpty),
-      );
+      ).every((it) => it.isEmpty());
     },
   );
 
   group('fails and restores the files when', () {
-    Future<void> expectFailure(List<String> arguments, Object message) async {
+    Future<void> expectFailure(
+      List<String> arguments,
+      Condition<String> message,
+    ) async {
       final pubspec = project.read('pubspec.yaml');
       final result = await project.run(['add', ...arguments]);
-      expect(result.exitCode, isNot(0));
-      expect(result.err, message);
-      expect(project.read('pubspec.yaml'), pubspec);
+      check(result.exitCode).not((it) => it.equals(0));
+      check(result.err).which(message);
+      check(project.read('pubspec.yaml')).equals(pubspec);
       await d.dir('app', [
         d.nothing('vendor.yaml'),
         d.nothing('vendor.lock'),
@@ -308,11 +310,10 @@ void main() => print(foo() + bar());
       await app(dependencies: {'bar': '^2.0.0'}).create();
       await expectFailure(
         ['foo'],
-        allOf(
-          contains('Package foo depends on bar ^1.0.0'),
-          contains('the root package depends on bar ^2.0.0'),
-          contains('dart run vendor add bar --no-rewrite'),
-        ),
+        (it) => it
+          ..contains('Package foo depends on bar ^1.0.0')
+          ..contains('the root package depends on bar ^2.0.0')
+          ..contains('dart run vendor add bar --no-rewrite'),
       );
     });
 
@@ -324,10 +325,9 @@ void main() => print(foo() + bar());
       );
       await expectFailure(
         ['foo'],
-        allOf(
-          contains('Package foo depends on bar ^1.0.0'),
-          contains('the root package depends on bar ^2.0.0'),
-        ),
+        (it) => it
+          ..contains('Package foo depends on bar ^1.0.0')
+          ..contains('the root package depends on bar ^2.0.0'),
       );
     });
 
@@ -343,7 +343,7 @@ void main() => print(foo() + bar());
       );
       await expectFailure(
         ['foo'],
-        contains(
+        (it) => it.contains(
           'Package foo depends on bar, which is a dev dependency of the root '
           'package from a git repository or a path.',
         ),
@@ -357,18 +357,19 @@ void main() => print(foo() + bar());
       await app(dependencies: {'needs_bar2': '^1.0.0'}).create();
       await expectFailure(
         ['foo'],
-        allOf(
-          contains('`dart pub add bar:^1.0.0` failed'),
-          contains('version solving failed'),
-          contains('Vendor the dependency that conflicts first'),
-        ),
+        (it) => it
+          ..contains('`dart pub add bar:^1.0.0` failed')
+          ..contains('version solving failed')
+          ..contains('Vendor the dependency that conflicts first'),
       );
     });
 
     test('the package does not exist', () async {
       await app().create();
-      await expectFailure(['missing'], contains('does not exist'));
-      await expectFailure(['foo:9.9.9'], contains('has no version 9.9.9'));
+      await expectFailure(['missing'], (it) => it.contains('does not exist'));
+      await expectFailure([
+        'foo:9.9.9',
+      ], (it) => it.contains('has no version 9.9.9'));
     });
 
     test('the SDK constraint has an upper bound in the way', () async {
@@ -378,7 +379,7 @@ void main() => print(foo() + bar());
       await app(sdk: "'>=3.5.0 <3.8.0'").create();
       await expectFailure(
         ['newer'],
-        contains(
+        (it) => it.contains(
           'Package newer requires Dart SDK 3.8.0, which the SDK constraint '
           '">=3.5.0 <3.8.0" in pubspec.yaml does not allow.',
         ),
@@ -390,9 +391,13 @@ void main() => print(foo() + bar());
     await app(dependencies: {'bar': '^2.0.0'}).create();
     await add(['bar:1.0.0', '--no-rewrite', '--name', 'bar1']);
     final result = await add(['foo']);
-    expect(result.entry, containsPair('import_rewrites', {'bar': 'bar1'}));
-    expect(project.read('pubspec.yaml'), contains('  bar: ^2.0.0\n'));
-    expect(await project.context.analysisErrors('.'), 0);
+    check(result.entry)['import_rewrites']
+        .isA<Map<String, Object?>>()
+        .deepEquals({'bar': 'bar1'});
+    check(project.read('pubspec.yaml')).contains('  bar: ^2.0.0\n');
+    await check(
+      project.context.analysisErrors('.'),
+    ).completes((it) => it.equals(0));
   });
 
   test('raises the SDK constraint of the root package', () async {
@@ -402,13 +407,12 @@ void main() => print(foo() + bar());
     await app(sdk: '^3.5.0').create();
 
     final result = await add(['newer']);
-    expect(result.sdkConstraint, '^3.8.0');
-    expect(project.read('pubspec.yaml'), contains('  sdk: ^3.8.0\n'));
-    expect(await project.verify(), isEmpty);
-    expect(
+    check(result.sdkConstraint).equals('^3.8.0');
+    check(project.read('pubspec.yaml')).contains('  sdk: ^3.8.0\n');
+    await check(project.verify()).completes((it) => it.isEmpty());
+    check(
       (await project.run(['add', 'bar', '--name', 'b'])).out,
-      isNot(contains('SDK constraint')),
-    );
+    ).not((it) => it.contains('SDK constraint'));
   });
 
   test('sets language_version when the code needs an older one', () async {
@@ -433,29 +437,28 @@ void main() => print(foo() + bar());
     await app().create();
 
     final result = await add(['old']);
-    expect(result.entry, containsPair('language_version', 'upstream'));
-    expect(
+    check(result.entry)['language_version'].equals('upstream');
+    check(
       project.read('vendor.yaml'),
-      contains('    language_version: upstream\n'),
-    );
-    expect(
+    ).contains('    language_version: upstream\n');
+    check(
       project.read('lib/src/third_party/old/lib/old.dart'),
-      startsWith('// @dart=2.19\n'),
-    );
-    expect(
+    ).startsWith('// @dart=2.19\n');
+    check(
       project.read('lib/src/third_party/old/lib/old.g.dart'),
-      startsWith('// @dart=2.19\n'),
-    );
-    expect(project.warnings, isEmpty);
-    expect(await project.context.analysisErrors('.'), 0);
-    expect(await project.verify(), isEmpty);
+    ).startsWith('// @dart=2.19\n');
+    check(project.warnings).isEmpty();
+    await check(
+      project.context.analysisErrors('.'),
+    ).completes((it) => it.equals(0));
+    await check(project.verify()).completes((it) => it.isEmpty());
   });
 
   test('leaves language_version alone when the code analyzes', () async {
     await app().create();
     final result = await add(['bar']);
-    expect(result.entry, isNot(contains('language_version')));
-    expect(project.warnings, isEmpty);
+    check(result.entry).not((it) => it.containsKey('language_version'));
+    check(project.warnings).isEmpty();
   });
 
   test('warns about analysis errors it cannot fix', () async {
@@ -469,11 +472,10 @@ void main() => print(foo() + bar());
     );
     await app().create();
     final result = await add(['broken']);
-    expect(result.entry, isNot(contains('language_version')));
-    expect(
+    check(result.entry).not((it) => it.containsKey('language_version'));
+    check(
       project.warnings.single,
-      'lib/src/third_party/broken has 1 analysis errors.',
-    );
+    ).equals('lib/src/third_party/broken has 1 analysis errors.');
   });
 
   test(
@@ -489,11 +491,10 @@ void main() => print(foo() + bar());
       );
       await app().create();
       final result = await add(['broken']);
-      expect(result.entry, containsPair('language_version', 'upstream'));
-      expect(
+      check(result.entry)['language_version'].equals('upstream');
+      check(
         project.warnings.single,
-        'lib/src/third_party/broken has 1 analysis errors.',
-      );
+      ).equals('lib/src/third_party/broken has 1 analysis errors.');
     },
   );
 
@@ -517,38 +518,39 @@ void main() => print(foo() + bar());
     project.write(first, '$hosted\nString first() => pem();\n');
 
     await add(['pem']);
-    expect(project.read(first), startsWith(vendored));
-    expect(project.read('pubspec.yaml'), isNot(contains('pem')));
+    check(project.read(first)).startsWith(vendored);
+    check(project.read('pubspec.yaml')).not((it) => it.contains('pem'));
 
     // The package from pub is used next to the vendored copy.
     await project.context.pubAdd(['pem:^2.0.0']);
     project.write(second, '$hosted\nString second() => pem();\n');
     final synced = await project.runJson(['sync']) as SyncResult;
-    expect(synced.rewrittenFiles, isEmpty);
-    expect(await project.verify(), isEmpty);
-    expect(project.read(first), startsWith(vendored));
-    expect(project.read(second), startsWith(hosted));
+    check(synced.rewrittenFiles).isEmpty();
+    await check(project.verify()).completes((it) => it.isEmpty());
+    check(project.read(first)).startsWith(vendored);
+    check(project.read(second)).startsWith(hosted);
 
     // The dependency that is in pubspec.yaml already is kept as it is.
     final removed = await project.runJson(['remove', 'pem']) as RemoveResult;
-    expect(removed.rewrittenFiles, [first]);
-    expect(removed.addedDependency, isNull);
-    expect(project.read(first), startsWith(hosted));
-    expect(project.read(second), startsWith(hosted));
-    expect(
+    check(removed.rewrittenFiles).deepEquals([first]);
+    check(removed.addedDependency).isNull();
+    check(project.read(first)).startsWith(hosted);
+    check(project.read(second)).startsWith(hosted);
+    check(
+      because: project.read('pubspec.yaml'),
       'pem'.allMatches(project.read('pubspec.yaml')),
-      hasLength(1),
-      reason: project.read('pubspec.yaml'),
-    );
-    expect(project.read('pubspec.yaml'), contains('  pem: ^2.0.0\n'));
+    ).length.equals(1);
+    check(project.read('pubspec.yaml')).contains('  pem: ^2.0.0\n');
 
     final again = await add(['pem']);
-    expect(again.rewrittenFiles, [first, second]);
-    expect(again.entry, containsPair('version', '2.0.0'));
-    expect(project.read(first), startsWith(vendored));
-    expect(project.read(second), startsWith(vendored));
-    expect(project.read('pubspec.yaml'), isNot(contains('pem')));
-    expect(await project.context.analysisErrors('.'), 0);
+    check(again.rewrittenFiles).deepEquals([first, second]);
+    check(again.entry)['version'].equals('2.0.0');
+    check(project.read(first)).startsWith(vendored);
+    check(project.read(second)).startsWith(vendored);
+    check(project.read('pubspec.yaml')).not((it) => it.contains('pem'));
+    await check(
+      project.context.analysisErrors('.'),
+    ).completes((it) => it.equals(0));
   });
 
   test('vendors a package from a git repository', () async {
@@ -570,7 +572,7 @@ void main() => print(foo() + bar());
       '--git-path',
       'pkgs/gitpkg',
     ]);
-    expect(result.entry['git'], {
+    check(result.entry['git']).isA<Map<String, Object?>>().deepEquals({
       'url': upstream.path,
       'ref': 'main',
       'path': 'pkgs/gitpkg',
@@ -581,10 +583,11 @@ void main() => print(foo() + bar());
               project.read('vendor.yaml'),
             ).dependencies['gitpkg']!.source
             as GitSource;
-    expect(
-      (source.url, source.ref, source.path),
-      (upstream.path, 'main', 'pkgs/gitpkg'),
-    );
+    check((
+      source.url,
+      source.ref,
+      source.path,
+    )).equals((upstream.path, 'main', 'pkgs/gitpkg'));
     await d
         .file('app/lib/src/third_party/gitpkg/lib/gitpkg.dart', anything)
         .validate();
@@ -595,16 +598,15 @@ void main() => print(foo() + bar());
     await add(['bar']);
 
     var result = await project.run(['add', 'bar']);
-    expect(result.exitCode, isNot(0));
-    expect(result.err, contains('bar is vendored already'));
+    check(result.exitCode).not((it) => it.equals(0));
+    check(result.err).contains('bar is vendored already');
 
     result = await project.run(['add', 'bar:2.0.0', '--name', 'bar2']);
-    expect(result.exitCode, isNot(0));
-    expect(
+    check(result.exitCode).not((it) => it.equals(0));
+    check(
       result.err,
-      contains('package:bar in the root package are rewritten to bar already'),
-    );
-    expect(project.read('vendor.yaml'), isNot(contains('bar2')));
+    ).contains('package:bar in the root package are rewritten to bar already');
+    check(project.read('vendor.yaml')).not((it) => it.contains('bar2'));
   });
 
   test('usage errors', () async {
@@ -622,8 +624,8 @@ void main() => print(foo() + bar());
       (['foo', '--name', 'patch'], 'cannot be the name of a vendored package'),
     ]) {
       final result = await project.run(['add', ...arguments]);
-      expect(result.exitCode, 64, reason: '$arguments');
-      expect(result.err, contains(message));
+      check(because: '$arguments', result.exitCode).equals(64);
+      check(result.err).contains(message);
     }
     await d.nothing('app/vendor.yaml').validate();
   });
@@ -651,8 +653,8 @@ void main() => print(foo() + bar());
       project.read('pubspec.yaml').replaceFirst('^3.5.0', '^3.8.0'),
     );
     final result = await project.run(['add', 'newer']);
-    expect(result.exitCode, 0);
-    expect(result.out, '''
+    check(result.exitCode).equals(0);
+    check(result.out).equals('''
 Added lib/src/third_party/newer
 Added bar to pubspec.yaml
 Rewrote imports in lib/a.dart

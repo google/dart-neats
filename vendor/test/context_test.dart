@@ -14,6 +14,7 @@
 
 import 'dart:io' show Directory, File;
 
+import 'package:checks/checks.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
@@ -31,39 +32,38 @@ void main() {
   test('paths are resolved against the root package', () {
     final ctx = project.context;
     final app = p.join(d.sandbox, 'app');
-    expect(ctx.root, app);
-    expect(ctx.resolve('lib/a.dart'), p.join(app, 'lib', 'a.dart'));
-    expect(
+    check(ctx.root).equals(app);
+    check(ctx.resolve('lib/a.dart')).equals(p.join(app, 'lib', 'a.dart'));
+    check(
       ctx.vendoredFolder('foo'),
-      p.join(app, 'lib', 'src', 'third_party', 'foo'),
-    );
-    expect(
+    ).equals(p.join(app, 'lib', 'src', 'third_party', 'foo'));
+    check(
       ctx.cacheFolder('foo'),
-      p.join(app, '.dart_tool', 'vendor', 'cache', 'foo'),
-    );
+    ).equals(p.join(app, '.dart_tool', 'vendor', 'cache', 'foo'));
   });
 
   test('withTempFolder() deletes the folder afterwards', () async {
     late String folder;
     final result = await project.context.withTempFolder((f) async {
       folder = f;
-      expect(Directory(f).existsSync(), isTrue);
-      expect(p.dirname(f), p.join(d.sandbox, 'app', '.dart_tool', 'vendor'));
-      expect(p.basename(f), startsWith('git.tmp.'));
+      check(Directory(f).existsSync()).isTrue();
+      check(
+        p.dirname(f),
+      ).equals(p.join(d.sandbox, 'app', '.dart_tool', 'vendor'));
+      check(p.basename(f)).startsWith('git.tmp.');
       File(p.join(f, 'file.txt')).writeAsStringSync('x');
       return 42;
     });
-    expect(result, 42);
-    expect(Directory(folder).existsSync(), isFalse);
+    check(result).equals(42);
+    check(Directory(folder).existsSync()).isFalse();
 
-    await expectLater(
+    await check(
       project.context.withTempFolder<void>((f) async {
         folder = f;
         throw StateError('failed');
       }),
-      throwsStateError,
-    );
-    expect(Directory(folder).existsSync(), isFalse);
+    ).throws<StateError>();
+    check(Directory(folder).existsSync()).isFalse();
   });
 
   test('deleteTempFolders()', () async {
@@ -87,7 +87,7 @@ void main() {
 
   test('lock() can be taken again once it is released', () async {
     final first = await project.context.lock();
-    expect(File(d.path('app/.dart_tool/vendor/lock')).existsSync(), isTrue);
+    check(File(d.path('app/.dart_tool/vendor/lock')).existsSync()).isTrue();
     await first.close();
     await (await project.context.lock()).close();
   });

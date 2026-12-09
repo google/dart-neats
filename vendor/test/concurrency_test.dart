@@ -15,6 +15,7 @@
 import 'dart:convert' show LineSplitter, utf8;
 import 'dart:io' show Directory, File, Platform, Process, ProcessSignal;
 
+import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 
@@ -60,7 +61,7 @@ vendored_dependencies:
     version: 1.0.0
 ''',
     ).create();
-    expect((await project.run(['sync'])).exitCode, 0);
+    check((await project.run(['sync'])).exitCode).equals(0);
   });
 
   test('commands at once on a fresh checkout all succeed', () async {
@@ -76,11 +77,14 @@ vendored_dependencies:
     for (final process in processes) {
       final err = await process.stderr.transform(utf8.decoder).join();
       await process.stdout.drain<void>();
-      expect(await process.exitCode, 0, reason: err);
+      await check(
+        because: err,
+        process.exitCode,
+      ).completes((it) => it.equals(0));
     }
 
-    expect(checkedIn(), files);
-    expect((await project.run(['verify'])).exitCode, 0);
+    check(checkedIn()).deepEquals(files);
+    check((await project.run(['verify'])).exitCode).equals(0);
   });
 
   test('a command that was killed does not block the next one', () async {
@@ -93,7 +97,7 @@ vendored_dependencies:
         .transform(utf8.decoder)
         .transform(const LineSplitter())
         .first;
-    expect(await locked, 'locked');
+    await check(locked).completes((it) => it.equals('locked'));
     // What `git` leaves behind when it is killed.
     for (final lock in ['index.lock', 'config.lock']) {
       File(
@@ -104,8 +108,11 @@ vendored_dependencies:
     // The command waits for the lock, and gets it when the holder is gone.
     final waiting = await start(['verify']);
     final err = waiting.stderr.transform(utf8.decoder).join();
-    expect(holder.kill(ProcessSignal.sigkill), isTrue);
+    check(holder.kill(ProcessSignal.sigkill)).isTrue();
     await waiting.stdout.drain<void>();
-    expect(await waiting.exitCode, 0, reason: await err);
+    await check(
+      because: await err,
+      waiting.exitCode,
+    ).completes((it) => it.equals(0));
   });
 }

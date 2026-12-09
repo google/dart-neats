@@ -15,6 +15,7 @@
 import 'dart:convert' show utf8;
 import 'dart:io' show File, Platform;
 
+import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/git.dart';
@@ -39,9 +40,9 @@ void main() {
 
     test('a diff without description', () {
       final patch = parse(_diff);
-      expect(patch.description, isEmpty);
-      expect(patch.diff, _diff);
-      expect(contentsOf(patch), _diff);
+      check(patch.description).isEmpty();
+      check(patch.diff).equals(_diff);
+      check(contentsOf(patch)).equals(_diff);
     });
 
     test('a description followed by a diff', () {
@@ -49,35 +50,34 @@ void main() {
           'Fixes a, with café.\n\n'
           'More about the fix,\nwith diff --git in the text.\n\n$_diff';
       final patch = parse(contents);
-      expect(
-        patch.description,
+      check(patch.description).equals(
         'Fixes a, with café.\n\n'
         'More about the fix,\nwith diff --git in the text.',
       );
-      expect(patch.diff, _diff);
-      expect(contentsOf(patch), contents);
-      expect(parse('\u{FEFF}$contents').description, patch.description);
-      expect(parse('\u{FEFF}$_diff').diff, _diff);
+      check(patch.diff).equals(_diff);
+      check(contentsOf(patch)).equals(contents);
+      check(parse('\u{FEFF}$contents').description).equals(patch.description);
+      check(parse('\u{FEFF}$_diff').diff).equals(_diff);
     });
 
     test('a description without diff', () {
       final patch = parse('Fixed in the package.\n\n');
-      expect(patch.description, 'Fixed in the package.');
-      expect(patch.diff, isEmpty);
-      expect(contentsOf(patch), 'Fixed in the package.\n\n');
-      expect(parse('').diff, isEmpty);
-      expect(parse('').toBytes(), isEmpty);
+      check(patch.description).equals('Fixed in the package.');
+      check(patch.diff).isEmpty();
+      check(contentsOf(patch)).equals('Fixed in the package.\n\n');
+      check(parse('').diff).isEmpty();
+      check(parse('').toBytes()).isEmpty();
     });
 
     test('CR LF is read as LF', () {
       final patch = parse('Fixes a.\n$_diff'.replaceAll('\n', '\r\n'));
-      expect(patch.description, 'Fixes a.');
-      expect(patch.diff, _diff);
+      check(patch.description).equals('Fixes a.');
+      check(patch.diff).equals(_diff);
 
       // In some lines only.
       final mixed = parse('Fixes a.\r\n\n${_diff.replaceAll(';\n', ';\r\n')}');
-      expect(mixed.description, 'Fixes a.');
-      expect(mixed.diff, _diff);
+      check(mixed.description).equals('Fixes a.');
+      check(mixed.diff).equals(_diff);
     });
 
     test('bytes in a diff that are not UTF-8 are kept', () {
@@ -87,9 +87,9 @@ void main() {
         ...[0x2B, 0xE9, 0x0A],
       ];
       final patch = PatchFile.parse(bytes);
-      expect(patch.description, 'Fixes café.');
-      expect(patch.diff, '$_diff+\u00E9\n');
-      expect(patch.toBytes(), bytes);
+      check(patch.description).equals('Fixes café.');
+      check(patch.diff).equals('$_diff+\u00E9\n');
+      check(patch.toBytes()).deepEquals(bytes);
     });
   });
 
@@ -102,15 +102,14 @@ void main() {
     });
 
     test('patchPath()', () {
-      expect(
+      check(
         patchPath('foo', 'fix-a'),
-        'lib/src/third_party/patch/foo-fix-a.patch',
-      );
+      ).equals('lib/src/third_party/patch/foo-fix-a.patch');
     });
 
     test('read() and write()', () async {
       final ctx = project.context;
-      expect(PatchFile.read(ctx, 'foo', 'fix'), isNull);
+      check(PatchFile.read(ctx, 'foo', 'fix')).isNull();
 
       PatchFile(description: 'Fixes a.', diff: _diff).write(ctx, 'foo', 'fix');
       await d
@@ -120,8 +119,8 @@ void main() {
           )
           .validate();
       final patch = PatchFile.read(ctx, 'foo', 'fix')!;
-      expect(patch.description, 'Fixes a.');
-      expect(patch.diff, _diff);
+      check(patch.description).equals('Fixes a.');
+      check(patch.diff).equals(_diff);
     });
 
     test('write() keeps the line endings of the file', () async {
@@ -134,19 +133,18 @@ void main() {
 
       // The same patch is not written again.
       PatchFile(description: 'Fixes a.', diff: _diff).write(ctx, 'foo', 'fix');
-      expect(file.readAsStringSync(), converted);
-      expect(file.lastModifiedSync(), modified);
+      check(file.readAsStringSync()).equals(converted);
+      check(file.lastModifiedSync()).equals(modified);
 
       PatchFile(description: 'Fixes b.', diff: _diff).write(ctx, 'foo', 'fix');
-      expect(
+      check(
         file.readAsStringSync(),
-        'Fixes b.\n\n$_diff'.replaceAll('\n', '\r\n'),
-      );
+      ).equals('Fixes b.\n\n$_diff'.replaceAll('\n', '\r\n'));
     });
 
     test('listPatchFiles() and deletePatchFiles()', () async {
       final ctx = project.context;
-      expect(listPatchFiles(ctx, 'foo'), isEmpty);
+      check(listPatchFiles(ctx, 'foo')).isEmpty();
       deletePatchFiles(ctx, 'foo');
 
       await d.dir('app/lib/src/third_party/patch', [
@@ -157,9 +155,9 @@ void main() {
         d.file('other-d.patch', ''),
         d.dir('foo-e.patch'),
       ]).create();
-      expect(listPatchFiles(ctx, 'foo'), ['a-1', 'b']);
-      expect(listPatchFiles(ctx, 'foo_bar'), ['c']);
-      expect(listPatchFiles(ctx, 'missing'), isEmpty);
+      check(listPatchFiles(ctx, 'foo')).deepEquals(['a-1', 'b']);
+      check(listPatchFiles(ctx, 'foo_bar')).deepEquals(['c']);
+      check(listPatchFiles(ctx, 'missing')).isEmpty();
 
       deletePatchFiles(ctx, 'foo');
       await d.dir('app/lib/src/third_party/patch', [
@@ -195,14 +193,22 @@ void main() {
     final crLf = await tree('crlf', utf8.encode('a\r\nb\r\n'));
 
     final toLf = PatchFile(diff: await repository.diff(binary, lf));
-    expect(await toLf.applyTo(repository, binary), lf);
-    expect(await toLf.applyTo(repository, lf, reverse: true), binary);
-    expect(await toLf.applyTo(repository, crLf), isNull);
+    await check(
+      toLf.applyTo(repository, binary),
+    ).completes((it) => it.equals(lf));
+    await check(
+      toLf.applyTo(repository, lf, reverse: true),
+    ).completes((it) => it.equals(binary));
+    await check(toLf.applyTo(repository, crLf)).completes((it) => it.isNull());
 
     final toCrLf = PatchFile(diff: await repository.diff(binary, crLf));
-    expect(toCrLf.diff, contains('GIT binary patch'));
-    expect(await repository.apply(binary, toCrLf.diff), crLf);
-    expect(await toCrLf.applyTo(repository, binary), isNull);
+    check(toCrLf.diff).contains('GIT binary patch');
+    await check(
+      repository.apply(binary, toCrLf.diff),
+    ).completes((it) => it.equals(crLf));
+    await check(
+      toCrLf.applyTo(repository, binary),
+    ).completes((it) => it.isNull());
   });
 
   test('withoutBinaryContents() drops the contents of binary files', () {
@@ -218,15 +224,14 @@ literal 0
 HcmV?d00001
 
 ''';
-    expect(withoutBinaryContents(_diff), _diff);
-    expect(withoutBinaryContents('$binary$_diff'), '''
+    check(withoutBinaryContents(_diff)).equals(_diff);
+    check(withoutBinaryContents('$binary$_diff')).equals('''
 diff --git a/lib/data.bin b/lib/data.bin
 new file mode 100644
 index 0000000..3333333
 GIT binary patch
 $_diff''');
-    expect(
-      withoutBinaryContents('$_diff$binary'),
+    check(withoutBinaryContents('$_diff$binary')).equals(
       withoutBinaryContents(
         '$_diff${binary.replaceAll('NcmZQzWMT#Y01f~L', 'other')}',
       ),

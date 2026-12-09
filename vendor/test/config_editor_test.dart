@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/config_editor.dart';
@@ -34,8 +35,8 @@ void main() {
 
   group('insertPatch()', () {
     test('creates the list of patches', () async {
-      expect(
-        await edit('''
+      await check(
+        edit('''
 vendored_dependencies:
   # Vendored for a fix.
   foo:
@@ -43,7 +44,8 @@ vendored_dependencies:
     package: foo
   bar: {package: bar, version: 1.0.0}
 ''', (editor) => editor.insertPatch('foo', 0, 'fix')),
-        '''
+      ).completes(
+        (it) => it.equals('''
 vendored_dependencies:
   # Vendored for a fix.
   foo:
@@ -52,7 +54,7 @@ vendored_dependencies:
     patches:
       - fix
   bar: {package: bar, version: 1.0.0}
-''',
+'''),
       );
     });
 
@@ -66,31 +68,34 @@ vendored_dependencies:
       - a # first
       - c
 ''';
-      expect(
-        await edit(yaml, (editor) => editor.insertPatch('foo', 1, 'b')),
-        yaml.replaceFirst('      - c\n', '      - b\n      - c\n'),
+      await check(
+        edit(yaml, (editor) => editor.insertPatch('foo', 1, 'b')),
+      ).completes(
+        (it) => it.equals(
+          yaml.replaceFirst('      - c\n', '      - b\n      - c\n'),
+        ),
       );
-      expect(
-        await edit(yaml, (editor) => editor.insertPatch('foo', 2, 'd')),
-        '$yaml      - d\n',
-      );
-      expect(
-        await edit(yaml, (editor) => editor.insertPatch('foo', 0, 'z')),
-        yaml.replaceFirst('      - a', '      - z\n      - a'),
+      await check(
+        edit(yaml, (editor) => editor.insertPatch('foo', 2, 'd')),
+      ).completes((it) => it.equals('$yaml      - d\n'));
+      await check(
+        edit(yaml, (editor) => editor.insertPatch('foo', 0, 'z')),
+      ).completes(
+        (it) =>
+            it.equals(yaml.replaceFirst('      - a', '      - z\n      - a')),
       );
     });
 
     test('inserts into an empty list of patches', () async {
-      expect(
-        await edit('''
+      await check(
+        edit('''
 vendored_dependencies:
   foo:
     package: foo
     version: 1.0.0
     patches: []
 ''', (editor) => editor.insertPatch('foo', 0, 'fix')),
-        contains('    patches: [fix]\n'),
-      );
+      ).completes((it) => it.contains('    patches: [fix]\n'));
     });
   });
 
@@ -105,7 +110,7 @@ vendored_dependencies:
       });
     await d.dir('app').create();
     editor.save();
-    expect(project.read('vendor.yaml'), '''
+    check(project.read('vendor.yaml')).equals('''
 import_rewrites:
   foo: foo
 vendored_dependencies:
@@ -125,8 +130,8 @@ vendored_dependencies:
   // New keys go where yaml_edit puts them: in alphabetical order when the
   // keys of the mapping are sorted, at the end otherwise.
   test('addDependency() keeps what is in the file', () async {
-    expect(
-      await edit(
+    await check(
+      edit(
         '''
 # Packages we patch.
 vendored_dependencies:
@@ -140,7 +145,8 @@ vendored_dependencies:
             ..addRootRewrite('bar', 'bar');
         },
       ),
-      '''
+    ).completes(
+      (it) => it.equals('''
 # Packages we patch.
 import_rewrites:
   bar: bar
@@ -151,13 +157,13 @@ vendored_dependencies:
   foo: # for a fix
     package: foo
     version: 1.0.0
-''',
+'''),
     );
   });
 
   test('removeDependency() removes the rewrites to the entry', () async {
-    expect(
-      await edit('''
+    await check(
+      edit('''
 import_rewrites:
   foo: my_foo
   bar: bar
@@ -177,7 +183,8 @@ vendored_dependencies:
     import_rewrites:
       foo: my_foo
 ''', (editor) => editor.removeDependency('my_foo')),
-      '''
+    ).completes(
+      (it) => it.equals('''
 import_rewrites:
   bar: bar
 vendored_dependencies:
@@ -191,7 +198,7 @@ vendored_dependencies:
     version: 1.0.0
     import_rewrites:
       {}
-''',
+'''),
     );
   });
 
@@ -206,14 +213,15 @@ vendored_dependencies:
     git:
       url: https://example.com/bar.git
 ''';
-    expect(
-      await edit(yaml, (editor) {
+    await check(
+      edit(yaml, (editor) {
         editor
           ..setEntry('foo', ['version'], '1.10.0')
           ..setEntry('foo', ['language_version'], 'upstream')
           ..setEntry('bar', ['git', 'ref'], 'v2');
       }),
-      '''
+    ).completes(
+      (it) => it.equals('''
 vendored_dependencies:
   foo:
     language_version: upstream
@@ -224,7 +232,7 @@ vendored_dependencies:
     git:
       ref: v2
       url: https://example.com/bar.git
-''',
+'''),
     );
   });
 }

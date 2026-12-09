@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:vendor/src/rewrite.dart';
 
@@ -21,54 +22,49 @@ void main() {
   });
 
   test('import and export', () {
-    expect(
+    check(
       rewriteDirectives('''
 import 'package:foo/foo.dart';
 import 'package:bar/bar.dart';
 export 'package:foo/src/a.dart' show A;
 ''', rewrite),
-      '''
+    ).equals('''
 import 'package:myapp/src/third_party/foo/lib/foo.dart';
 import 'package:bar/bar.dart';
 export 'package:myapp/src/third_party/foo/lib/src/a.dart' show A;
-''',
-    );
+''');
   });
 
   test('conditional imports and exports', () {
-    expect(
+    check(
       rewriteDirectives('''
 import 'package:foo/foo.dart'
     if (dart.library.io) 'package:foo/io.dart'
     if (dart.library.js_interop) 'package:bar/web.dart';
 export 'src/a.dart' if (dart.library.io) 'package:foo/io.dart';
 ''', rewrite),
-      '''
+    ).equals('''
 import 'package:myapp/src/third_party/foo/lib/foo.dart'
     if (dart.library.io) 'package:myapp/src/third_party/foo/lib/io.dart'
     if (dart.library.js_interop) 'package:bar/web.dart';
 export 'src/a.dart' if (dart.library.io) 'package:myapp/src/third_party/foo/lib/io.dart';
-''',
-    );
+''');
   });
 
   test('part and part of', () {
-    expect(
+    check(
       rewriteDirectives("part 'package:foo/src/part.dart';\n", rewrite),
-      "part 'package:myapp/src/third_party/foo/lib/src/part.dart';\n",
-    );
-    expect(
+    ).equals("part 'package:myapp/src/third_party/foo/lib/src/part.dart';\n");
+    check(
       rewriteDirectives("part of 'package:foo/foo.dart';\n", rewrite),
-      "part of 'package:myapp/src/third_party/foo/lib/foo.dart';\n",
-    );
-    expect(
+    ).equals("part of 'package:myapp/src/third_party/foo/lib/foo.dart';\n");
+    check(
       rewriteDirectives('part of foo.bar;\n', rewrite),
-      'part of foo.bar;\n',
-    );
+    ).equals('part of foo.bar;\n');
   });
 
   test('@docImport', () {
-    expect(
+    check(
       rewriteDirectives('''
 /// A library.
 ///
@@ -76,25 +72,22 @@ export 'src/a.dart' if (dart.library.io) 'package:myapp/src/third_party/foo/lib/
 /// @docImport 'package:bar/bar.dart';
 library;
 ''', rewrite),
-      '''
+    ).equals('''
 /// A library.
 ///
 /// @docImport 'package:myapp/src/third_party/foo/lib/foo.dart';
 /// @docImport 'package:bar/bar.dart';
 library;
-''',
-    );
+''');
   });
 
   test('quotes are kept', () {
-    expect(
+    check(
       rewriteDirectives('import "package:foo/foo.dart";\n', rewrite),
-      'import "package:myapp/src/third_party/foo/lib/foo.dart";\n',
-    );
-    expect(
+    ).equals('import "package:myapp/src/third_party/foo/lib/foo.dart";\n');
+    check(
       rewriteDirectives("import r'package:foo/foo.dart';\n", rewrite),
-      "import 'package:myapp/src/third_party/foo/lib/foo.dart';\n",
-    );
+    ).equals("import 'package:myapp/src/third_party/foo/lib/foo.dart';\n");
   });
 
   test('strings outside directives are left alone', () {
@@ -102,7 +95,7 @@ library;
 // import 'package:foo/foo.dart';
 const s = 'package:foo/foo.dart';
 ''';
-    expect(rewriteDirectives(source, rewrite), source);
+    check(rewriteDirectives(source, rewrite)).equals(source);
   });
 
   test('a package with the prefix as name is left alone', () {
@@ -111,11 +104,11 @@ import 'package:foobar/foo.dart';
 import 'package:foo';
 import 'package:foo/';
 ''';
-    expect(rewriteDirectives(source, rewrite), source);
+    check(rewriteDirectives(source, rewrite)).equals(source);
   });
 
   test('directives are rewritten in a file with syntax errors', () {
-    expect(
+    check(
       rewriteDirectives('''
 import 'package:foo/foo.dart';
 export 'package:foo/bar.dart'
@@ -125,7 +118,7 @@ void main() {
   if (x {
 }}
 ''', rewrite),
-      '''
+    ).equals('''
 import 'package:myapp/src/third_party/foo/lib/foo.dart';
 export 'package:myapp/src/third_party/foo/lib/bar.dart'
 
@@ -133,8 +126,7 @@ void main() {
   var x = ;
   if (x {
 }}
-''',
-    );
+''');
   });
 
   test('a directive without URI is skipped', () {
@@ -142,14 +134,14 @@ void main() {
 import ;
 import 'package:foo/foo.dart';
 ''';
-    expect(rewriteDirectives(source, rewrite), '''
+    check(rewriteDirectives(source, rewrite)).equals('''
 import ;
 import 'package:myapp/src/third_party/foo/lib/foo.dart';
 ''');
   });
 
   test('new language features do not prevent rewriting', () {
-    expect(
+    check(
       rewriteDirectives('''
 import 'package:foo/foo.dart';
 
@@ -157,8 +149,7 @@ enum E { a, b }
 
 E f(int x) => switch (x) { 0 => .a, _ => .b };
 ''', rewrite),
-      startsWith("import 'package:myapp/src/third_party/foo/lib/foo.dart';"),
-    );
+    ).startsWith("import 'package:myapp/src/third_party/foo/lib/foo.dart';");
   });
 
   group('prefixRewriteWithRelative', () {
@@ -169,41 +160,35 @@ E f(int x) => switch (x) { 0 => .a, _ => .b };
     );
 
     test('package URIs', () {
-      expect(
+      check(
         reverse('lib/myapp.dart')(
           'package:myapp/src/third_party/foo/lib/foo.dart',
         ),
-        'package:foo/foo.dart',
-      );
-      expect(reverse('lib/myapp.dart')('package:bar/bar.dart'), isNull);
-      expect(reverse('lib/myapp.dart')('dart:io'), isNull);
+      ).equals('package:foo/foo.dart');
+      check(reverse('lib/myapp.dart')('package:bar/bar.dart')).isNull();
+      check(reverse('lib/myapp.dart')('dart:io')).isNull();
     });
 
     test('relative URIs from lib/', () {
-      expect(
+      check(
         reverse('lib/myapp.dart')('src/third_party/foo/lib/foo.dart'),
-        'package:foo/foo.dart',
-      );
-      expect(
+      ).equals('package:foo/foo.dart');
+      check(
         reverse('lib/src/a/b.dart')('../third_party/foo/lib/src/x.dart'),
-        'package:foo/src/x.dart',
-      );
-      expect(reverse('lib/myapp.dart')('src/other.dart'), isNull);
-      expect(
+      ).equals('package:foo/src/x.dart');
+      check(reverse('lib/myapp.dart')('src/other.dart')).isNull();
+      check(
         reverse('lib/myapp.dart')('src/third_party/foobar/lib/foo.dart'),
-        isNull,
-      );
+      ).isNull();
     });
 
     test('relative URIs from outside lib/', () {
-      expect(
+      check(
         reverse('test/a_test.dart')('../lib/src/third_party/foo/lib/foo.dart'),
-        'package:foo/foo.dart',
-      );
-      expect(
+      ).equals('package:foo/foo.dart');
+      check(
         reverse('test/a_test.dart')('src/third_party/foo/lib/foo.dart'),
-        isNull,
-      );
+      ).isNull();
     });
   });
 
@@ -212,48 +197,44 @@ E f(int x) => switch (x) { 0 => .a, _ => .b };
         rewriteDirectives(source, rewrite, languageVersion: '3.4');
 
     test('a file without marker gets one at the top', () {
-      expect(mark('int x = 1;\n'), '// @dart=3.4\n\nint x = 1;\n');
-      expect(
-        mark("// Copyright\n\nimport 'package:foo/foo.dart';\n"),
+      check(mark('int x = 1;\n')).equals('// @dart=3.4\n\nint x = 1;\n');
+      check(mark("// Copyright\n\nimport 'package:foo/foo.dart';\n")).equals(
         '// @dart=3.4\n\n// Copyright\n\n'
         "import 'package:myapp/src/third_party/foo/lib/foo.dart';\n",
       );
-      expect(mark(''), '// @dart=3.4\n\n');
+      check(mark('')).equals('// @dart=3.4\n\n');
     });
 
     test('a script tag stays on the first line', () {
-      expect(
+      check(
         mark('#!/usr/bin/env dart\nvoid main() {}\n'),
-        '#!/usr/bin/env dart\n// @dart=3.4\n\nvoid main() {}\n',
-      );
+      ).equals('#!/usr/bin/env dart\n// @dart=3.4\n\nvoid main() {}\n');
     });
 
     test('an existing marker is replaced', () {
-      expect(
+      check(
         mark('// Copyright\n// @dart = 2.12\nint x = 1;\n'),
-        '// Copyright\n// @dart=3.4\nint x = 1;\n',
-      );
-      expect(mark('// @dart=3.4\nint x = 1;\n'), '// @dart=3.4\nint x = 1;\n');
+      ).equals('// Copyright\n// @dart=3.4\nint x = 1;\n');
+      check(
+        mark('// @dart=3.4\nint x = 1;\n'),
+      ).equals('// @dart=3.4\nint x = 1;\n');
     });
 
     test('a part gets the marker of its library', () {
-      expect(
+      check(
         mark("part 'a.g.dart';\n\nint x = 1;\n"),
-        "// @dart=3.4\n\npart 'a.g.dart';\n\nint x = 1;\n",
-      );
-      expect(
+      ).equals("// @dart=3.4\n\npart 'a.g.dart';\n\nint x = 1;\n");
+      check(
         mark("part of 'a.dart';\n\nint y = 2;\n"),
-        "// @dart=3.4\n\npart of 'a.dart';\n\nint y = 2;\n",
-      );
-      expect(
+      ).equals("// @dart=3.4\n\npart of 'a.dart';\n\nint y = 2;\n");
+      check(
         mark("// @dart=2.12\npart of 'a.dart';\n"),
-        "// @dart=3.4\npart of 'a.dart';\n",
-      );
+      ).equals("// @dart=3.4\npart of 'a.dart';\n");
     });
 
     test('without language version markers are left alone', () {
       const source = '// @dart=2.12\nint x = 1;\n';
-      expect(rewriteDirectives(source, rewrite), source);
+      check(rewriteDirectives(source, rewrite)).equals(source);
     });
   });
 }

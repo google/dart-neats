@@ -14,6 +14,7 @@
 
 import 'dart:io' show Directory, Link;
 
+import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/exceptions.dart';
@@ -64,17 +65,19 @@ vendored_dependencies:
   Future<List<Problem>> verify() => project.verify();
 
   test('vendors a package from a git repository', () async {
-    expect((await sync()).packages.single, isA<PackageAdded>());
+    check((await sync()).packages.single).isA<PackageAdded>();
 
     final source =
         VendorLock.fromYaml(
               project.read('vendor.lock'),
             ).dependencies['foo']!.source
             as LockedGitSource;
-    expect(
-      (source.url, source.ref, source.path, source.commit),
-      (upstream.path, 'main', 'pkgs/foo', first),
-    );
+    check((
+      source.url,
+      source.ref,
+      source.path,
+      source.commit,
+    )).equals((upstream.path, 'main', 'pkgs/foo', first));
     await d.dir('app', [
       d.dir('lib/src/third_party/foo', [
         d.file('vendored-pubspec.yaml', contains('name: foo')),
@@ -87,7 +90,7 @@ vendored_dependencies:
         ),
       ]),
     ]).validate();
-    expect((await verify()), isEmpty);
+    await check(verify()).completes((it) => it.isEmpty());
   });
 
   test('stays at the pinned commit until the ref changes', () async {
@@ -97,22 +100,21 @@ vendored_dependencies:
     ]);
     await upstream.run(['tag', 'v2']);
 
-    expect((await sync()).packages.single, isA<PackageUnchanged>());
-    expect((await verify()), isEmpty);
-    expect(project.read('vendor.lock'), contains('commit: $first'));
+    check((await sync()).packages.single).isA<PackageUnchanged>();
+    await check(verify()).completes((it) => it.isEmpty());
+    check(project.read('vendor.lock')).contains('commit: $first');
 
     // Without the scratch repository the pinned commit is fetched again.
     Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-    expect((await verify()), isEmpty);
-    expect((await sync()).packages.single, isA<PackageUnchanged>());
+    await check(verify()).completes((it) => it.isEmpty());
+    check((await sync()).packages.single).isA<PackageUnchanged>();
 
     project.write('vendor.yaml', vendorYaml(ref: 'v2'));
-    expect((await verify()).single.message, contains('For foo, git is'));
-    expect((await sync()).packages.single, isA<PackageUpdated>());
-    expect(
-      project.read('vendor.lock'),
-      allOf(contains('ref: v2'), contains('commit: $second')),
-    );
+    check((await verify()).single.message).contains('For foo, git is');
+    check((await sync()).packages.single).isA<PackageUpdated>();
+    check(project.read('vendor.lock'))
+      ..contains('ref: v2')
+      ..contains('commit: $second');
     await d
         .file('app/lib/src/third_party/foo/lib/src/a.dart', '// second\n')
         .validate();
@@ -126,19 +128,18 @@ vendored_dependencies:
     await upstream.stageLink('pkgs/foo/lib/alias.dart', './src/a.dart');
     await upstream.commitStaged();
 
-    expect((await sync()).packages.single, isA<PackageAdded>());
+    check((await sync()).packages.single).isA<PackageAdded>();
     await d.dir('app/lib/src/third_party/foo', [
       d.file('LICENSE', 'license of the repository\n'),
       d.file('lib/alias.dart', '// first\n'),
     ]).validate();
-    expect(
+    check(
       Link(d.path('app/lib/src/third_party/foo/LICENSE')).existsSync(),
-      isFalse,
-    );
-    expect((await verify()), isEmpty);
+    ).isFalse();
+    await check(verify()).completes((it) => it.isEmpty());
 
     Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-    expect((await verify()), isEmpty);
+    await check(verify()).completes((it) => it.isEmpty());
   });
 
   test('refuses a symbolic link that does not lead to a file', () async {
@@ -158,23 +159,19 @@ vendored_dependencies:
     await upstream.commitStaged();
 
     final result = await project.run(['sync']);
-    expect(result.exitCode, ExitCode.data.code);
-    expect(
-      result.err,
-      allOf(
-        contains('  lib/folder (symbolic link to a folder)\n'),
-        contains(
-          '  lib/gone.dart (symbolic link to a path that is not in the '
-          'repository)\n',
-        ),
-        contains(
-          '  lib/outside.dart (symbolic link to a path outside the '
-          'repository)\n',
-        ),
-        contains('  lib/sub (submodule)\n'),
-        isNot(contains('NOTICE')),
-      ),
-    );
+    check(result.exitCode).equals(ExitCode.data.code);
+    check(result.err)
+      ..contains('  lib/folder (symbolic link to a folder)\n')
+      ..contains(
+        '  lib/gone.dart (symbolic link to a path that is not in the '
+        'repository)\n',
+      )
+      ..contains(
+        '  lib/outside.dart (symbolic link to a path outside the '
+        'repository)\n',
+      )
+      ..contains('  lib/sub (submodule)\n')
+      ..not((it) => it.contains('NOTICE'));
     await d.nothing('app/lib/src/third_party/foo').validate();
 
     // Without them among the included files the package is vendored.
@@ -182,7 +179,7 @@ vendored_dependencies:
       'vendor.yaml',
       '${vendorYaml()}    include: [pubspec.yaml, LICENSE, lib/foo.dart, lib/src/**]\n',
     );
-    expect((await sync()).packages.single, isA<PackageAdded>());
+    check((await sync()).packages.single).isA<PackageAdded>();
     await d.dir('app/lib/src/third_party/foo/lib', [
       d.nothing('folder'),
       d.nothing('gone.dart'),
@@ -196,8 +193,8 @@ vendored_dependencies:
       vendorYaml().replaceFirst(upstream.path, d.path('nowhere')),
     );
     final result = await project.run(['sync']);
-    expect(result.exitCode, isNot(0));
-    expect(result.err, contains('Unable to fetch main from'));
+    check(result.exitCode).not((it) => it.equals(0));
+    check(result.err).contains('Unable to fetch main from');
     await d.dir('app', [d.nothing('vendor.lock'), d.nothing('lib')]).validate();
   });
 }

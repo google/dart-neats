@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/operation.dart';
@@ -24,7 +25,7 @@ void main() {
     await d.dir('app').create();
     final ctx = project.context;
 
-    expect(Operation.read(ctx), isNull);
+    check(Operation.read(ctx)).isNull();
     Operation.clear(ctx);
 
     Operation(
@@ -42,7 +43,7 @@ void main() {
         .validate();
 
     final operation = Operation.read(ctx)!;
-    expect(operation.toJson(), {
+    check(operation.toJson()).deepEquals({
       'command': 'sync',
       'name': 'foo',
       'locked': {'package': 'foo', 'version': '1.0.0'},
@@ -54,6 +55,6 @@ void main() {
     });
 
     Operation.clear(ctx);
-    expect(Operation.read(ctx), isNull);
+    check(Operation.read(ctx)).isNull();
   });
 }

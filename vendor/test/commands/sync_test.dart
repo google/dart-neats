@@ -14,6 +14,7 @@
 
 import 'dart:io' show Directory, File;
 
+import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/exceptions.dart';
@@ -21,6 +22,7 @@ import 'package:vendor/src/result.dart';
 import 'package:vendor/src/version.dart';
 
 import '../pub_test_server.dart' show archiveOf;
+import '../checks_ext.dart';
 import '../test_project.dart';
 
 void main() {
@@ -85,8 +87,8 @@ vendored_dependencies:
     ).create();
 
     final result = await sync();
-    expect(result.packages.single, isA<PackageAdded>());
-    expect(result.rewrittenFiles, ['lib/myapp.dart']);
+    check(result.packages.single).isA<PackageAdded>();
+    check(result.rewrittenFiles).deepEquals(['lib/myapp.dart']);
 
     await d.dir('app', [
       d.file('vendor.lock', '''
@@ -145,12 +147,11 @@ void foo() {
     ]).validate();
 
     // Nothing is left behind in the scratch folder.
-    expect(
+    check(
       Directory(d.path('app/.dart_tool/vendor')).listSync().map(
         (e) => e.uri.pathSegments.lastWhere((s) => s.isNotEmpty),
       ),
-      unorderedEquals(['cache', 'gitconfig', 'lock']),
-    );
+    ).unorderedEquals(['cache', 'gitconfig', 'lock']);
   });
 
   test('is a no-op when everything is up to date', () async {
@@ -161,10 +162,10 @@ void foo() {
     project.server.requests.clear();
 
     final result = await sync();
-    expect(result.packages.single, isA<PackageUnchanged>());
-    expect(result.rewrittenFiles, isEmpty);
-    expect(lock.lastModifiedSync(), modified);
-    expect(project.server.requests, isEmpty);
+    check(result.packages.single).isA<PackageUnchanged>();
+    check(result.rewrittenFiles).isEmpty();
+    check(lock.lastModifiedSync()).equals(modified);
+    check(project.server.requests).isEmpty();
   });
 
   test('refuses to overwrite edits unless forced', () async {
@@ -178,30 +179,25 @@ void foo() {
     File(d.path('app/lib/src/third_party/foo/LICENSE')).deleteSync();
 
     final refused = await project.run(['sync']);
-    expect(refused.exitCode, isNot(0));
-    expect(
-      refused.err,
-      allOf(
-        contains('lib/src/third_party/foo has changes that are not in a patch'),
-        contains('modified lib/src/a.dart'),
-        contains('added lib/extra.dart'),
-        contains('deleted LICENSE'),
-        contains('--force'),
-      ),
-    );
-    expect(
-      project.read('lib/src/third_party/foo/lib/src/a.dart'),
-      contains('x'),
-    );
+    check(refused.exitCode).not((it) => it.equals(0));
+    check(refused.err)
+      ..contains('lib/src/third_party/foo has changes that are not in a patch')
+      ..contains('modified lib/src/a.dart')
+      ..contains('added lib/extra.dart')
+      ..contains('deleted LICENSE')
+      ..contains('--force');
+    check(project.read('lib/src/third_party/foo/lib/src/a.dart')).contains('x');
 
     // The same holds when vendor.yaml asks for another version.
     project.write('vendor.yaml', vendorFoo.replaceFirst('1.0.0', '1.1.0'));
-    expect((await project.run(['sync'])).exitCode, isNot(0));
-    expect(project.read('vendor.lock'), contains('version: 1.0.0\n'));
+    await check(
+      project.run(['sync']),
+    ).completes((it) => it.exitCode.not((it) => it.equals(0)));
+    check(project.read('vendor.lock')).contains('version: 1.0.0\n');
 
     project.write('vendor.yaml', vendorFoo);
     final result = await sync(['--force']);
-    expect(result.packages.single, isA<PackageUpdated>());
+    check(result.packages.single).isA<PackageUpdated>();
     await d.dir('app/lib/src/third_party/foo', [
       d.file('LICENSE', 'License of foo\n'),
       d.file('lib/src/a.dart', 'void a() {}\n'),
@@ -219,8 +215,8 @@ void foo() {
     Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
 
     final refused = await project.run(['sync']);
-    expect(refused.exitCode, isNot(0));
-    expect(refused.err, contains('modified lib/src/a.dart'));
+    check(refused.exitCode).not((it) => it.equals(0));
+    check(refused.err).contains('modified lib/src/a.dart');
   });
 
   group('line endings', () {
@@ -251,19 +247,29 @@ void foo() {
       final vendored = checkedIn();
       convert('\r\n');
       final converted = checkedIn();
-      expect(converted, isNot(vendored));
+      check(converted).not((it) => it.deepEquals(vendored));
 
-      expect((await project.run(['verify'])).exitCode, 0);
-      expect((await sync()).packages.single, isA<PackageUnchanged>());
+      await check(
+        project.run(['verify']),
+      ).completes((it) => it.exitCode.equals(0));
+      await check(
+        sync(),
+      ).completes((it) => it.packages.single.isA<PackageUnchanged>());
       Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-      expect((await project.run(['verify'])).exitCode, 0);
-      expect((await sync()).packages.single, isA<PackageUnchanged>());
+      await check(
+        project.run(['verify']),
+      ).completes((it) => it.exitCode.equals(0));
+      await check(
+        sync(),
+      ).completes((it) => it.packages.single.isA<PackageUnchanged>());
       // No file was written.
-      expect(checkedIn(), converted);
+      check(checkedIn()).deepEquals(converted);
 
       convert('\n');
-      expect(checkedIn(), vendored);
-      expect((await project.run(['verify'])).exitCode, 0);
+      check(checkedIn()).deepEquals(vendored);
+      await check(
+        project.run(['verify']),
+      ).completes((it) => it.exitCode.equals(0));
     });
 
     test('files that are written keep their line endings', () async {
@@ -272,7 +278,9 @@ void foo() {
       convert('\r\n');
 
       project.write('vendor.yaml', vendorFoo.replaceFirst('1.0.0', '1.1.0'));
-      expect((await sync()).packages.single, isA<PackageUpdated>());
+      await check(
+        sync(),
+      ).completes((it) => it.packages.single.isA<PackageUpdated>());
       await d.dir('app', [
         d.file('vendor.lock', contains('    version: 1.1.0\r\n')),
         d.dir('lib/src/third_party/foo', [
@@ -283,7 +291,9 @@ void foo() {
           d.file('lib/new.dart', 'void added() {}\n'),
         ]),
       ]).validate();
-      expect((await project.run(['verify'])).exitCode, 0);
+      await check(
+        project.run(['verify']),
+      ).completes((it) => it.exitCode.equals(0));
     });
 
     test('a package with CR LF is vendored with LF', () async {
@@ -317,7 +327,9 @@ vendored_dependencies:
         d.file('binary.dat', [0, 13, 10, 13, 13, 10]),
         d.file('late-nul.txt', [...nul, 10]),
       ]).validate();
-      expect((await project.run(['verify'])).exitCode, 0);
+      await check(
+        project.run(['verify']),
+      ).completes((it) => it.exitCode.equals(0));
 
       convert('\r\n');
       await d.file('app/lib/src/third_party/crlf/lib/binary.dat', [
@@ -328,8 +340,12 @@ vendored_dependencies:
         13,
         10,
       ]).validate();
-      expect((await project.run(['verify'])).exitCode, 0);
-      expect((await sync()).packages.single, isA<PackageUnchanged>());
+      await check(
+        project.run(['verify']),
+      ).completes((it) => it.exitCode.equals(0));
+      await check(
+        sync(),
+      ).completes((it) => it.packages.single.isA<PackageUnchanged>());
     });
 
     test('CRs before a line end are not part of a text file', () async {
@@ -362,27 +378,34 @@ vendored_dependencies:
       ).create();
 
       await sync();
-      expect(project.read('$folder/cr.dart'), '// cr\nvoid cr() {}\n');
+      check(project.read('$folder/cr.dart')).equals('// cr\nvoid cr() {}\n');
       for (final MapEntry(key: name, value: (_, vendored)) in files.entries) {
-        expect(project.read('$folder/$name'), vendored, reason: name);
+        check(because: name, project.read('$folder/$name')).equals(vendored);
       }
 
       // With the CRs the package has them with, the files are the same.
       for (final MapEntry(key: name, value: (upstream, _)) in files.entries) {
         project.write('$folder/$name', upstream);
       }
-      expect((await project.run(['verify'])).exitCode, 0);
-      expect((await sync()).packages.single, isA<PackageUnchanged>());
+      await check(
+        project.run(['verify']),
+      ).completes((it) => it.exitCode.equals(0));
+      await check(
+        sync(),
+      ).completes((it) => it.packages.single.isA<PackageUnchanged>());
       Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-      expect((await project.run(['verify'])).exitCode, 0);
-      expect((await sync()).packages.single, isA<PackageUnchanged>());
-      expect(
-        (await sync(['--force'])).packages.single,
-        isA<PackageUnchanged>(),
-      );
+      await check(
+        project.run(['verify']),
+      ).completes((it) => it.exitCode.equals(0));
+      await check(
+        sync(),
+      ).completes((it) => it.packages.single.isA<PackageUnchanged>());
+      await check(
+        sync(['--force']),
+      ).completes((it) => it.packages.single.isA<PackageUnchanged>());
       // No file was written.
       for (final MapEntry(key: name, value: (upstream, _)) in files.entries) {
-        expect(project.read('$folder/$name'), upstream, reason: name);
+        check(because: name, project.read('$folder/$name')).equals(upstream);
       }
     });
 
@@ -411,16 +434,12 @@ vendored_dependencies:
       ).create();
 
       final result = await project.run(['sync']);
-      expect(result.exitCode, ExitCode.data.code);
-      expect(
-        result.err,
-        allOf(
-          contains(
-            'Unable to tell whether lib/odd.txt of package odd is a text file',
-          ),
-          isNot(contains('.dart_tool')),
-        ),
-      );
+      check(result.exitCode).equals(ExitCode.data.code);
+      check(result.err)
+        ..contains(
+          'Unable to tell whether lib/odd.txt of package odd is a text file',
+        )
+        ..not((it) => it.contains('.dart_tool'));
       await d.nothing('app/lib/src/third_party/odd').validate();
     });
 
@@ -434,13 +453,10 @@ vendored_dependencies:
       ]);
 
       final result = await project.run(['sync']);
-      expect(result.exitCode, ExitCode.data.code);
-      expect(
-        result.err,
-        contains(
-          'Unable to tell whether lib/src/third_party/foo/lib/odd.txt is a '
-          'text file',
-        ),
+      check(result.exitCode).equals(ExitCode.data.code);
+      check(result.err).contains(
+        'Unable to tell whether lib/src/third_party/foo/lib/odd.txt is a '
+        'text file',
       );
     });
   });
@@ -472,10 +488,14 @@ vendored_dependencies:
       d.file('attrs.dart', 'void attrs() {}\n'),
       d.file('id.txt', '\$Id\$\n'),
     ]).validate();
-    expect((await project.run(['verify'])).exitCode, 0);
+    await check(
+      project.run(['verify']),
+    ).completes((it) => it.exitCode.equals(0));
 
     Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-    expect((await project.run(['verify'])).exitCode, 0);
+    await check(
+      project.run(['verify']),
+    ).completes((it) => it.exitCode.equals(0));
   });
 
   test('applies a new version and a new include', () async {
@@ -483,7 +503,9 @@ vendored_dependencies:
     await sync();
 
     project.write('vendor.yaml', vendorFoo.replaceFirst('1.0.0', '1.1.0'));
-    expect((await sync()).packages.single, isA<PackageUpdated>());
+    await check(
+      sync(),
+    ).completes((it) => it.packages.single.isA<PackageUpdated>());
     await d.dir('app/lib/src/third_party/foo', [
       d.file('vendored-pubspec.yaml', contains('version: 1.1.0')),
       d.file('lib/new.dart', 'void added() {}\n'),
@@ -493,13 +515,9 @@ vendored_dependencies:
         '# Generated by package:vendor. Lints are disabled for vendored code.\n',
       ),
     ]).validate();
-    expect(
-      project.read('vendor.lock'),
-      allOf(
-        contains('version: 1.1.0'),
-        contains(project.server.archiveHash('foo', '1.1.0')),
-      ),
-    );
+    check(project.read('vendor.lock'))
+      ..contains('version: 1.1.0')
+      ..contains(project.server.archiveHash('foo', '1.1.0'));
 
     project.write('vendor.yaml', '''
 vendored_dependencies:
@@ -508,7 +526,9 @@ vendored_dependencies:
     version: 1.1.0
     include: [lib/foo.dart]
 ''');
-    expect((await sync()).packages.single, isA<PackageUpdated>());
+    await check(
+      sync(),
+    ).completes((it) => it.packages.single.isA<PackageUpdated>());
     await d.dir('app/lib/src/third_party/foo', [
       d.nothing('vendored-pubspec.yaml'),
       d.nothing('LICENSE'),
@@ -533,11 +553,10 @@ vendored_dependencies:
 ''',
     ).create();
     final result = await sync();
-    expect(result.packages, hasLength(2));
-    expect(
+    check(result.packages).length.equals(2);
+    check(
       project.read('lib/src/third_party/foo/lib/foo.dart'),
-      contains("import 'package:myapp/src/third_party/my_bar/lib/bar.dart';"),
-    );
+    ).contains("import 'package:myapp/src/third_party/my_bar/lib/bar.dart';");
     await d
         .file('app/lib/src/third_party/my_bar/lib/bar.dart', 'void bar() {}\n')
         .validate();
@@ -562,15 +581,17 @@ vendored_dependencies:
 
     project.write('vendor.yaml', '{}');
     final result = await sync();
-    expect(result.packages.single, isA<PackageRemoved>());
-    expect(result.rewrittenFiles, ['lib/myapp.dart', 'lib/relative.dart']);
+    check(result.packages.single).isA<PackageRemoved>();
+    check(
+      result.rewrittenFiles,
+    ).deepEquals(['lib/myapp.dart', 'lib/relative.dart']);
     await d.dir('app', [
       d.file('lib/myapp.dart', "import 'package:foo/foo.dart';\n"),
       d.file('lib/relative.dart', "import 'package:foo/foo.dart';\n"),
       d.nothing('lib/src/third_party/foo'),
       d.nothing('.dart_tool/vendor/cache/foo'),
     ]).validate();
-    expect(project.read('vendor.lock'), isNot(contains('foo')));
+    check(project.read('vendor.lock')).not((it) => it.contains('foo'));
   });
 
   test('refuses to remove a package with edits unless forced', () async {
@@ -582,12 +603,16 @@ vendored_dependencies:
     );
     project.write('vendor.yaml', '{}');
 
-    expect((await project.run(['sync'])).exitCode, isNot(0));
+    await check(
+      project.run(['sync']),
+    ).completes((it) => it.exitCode.not((it) => it.equals(0)));
     await d
         .file('app/lib/src/third_party/foo/lib/src/a.dart', anything)
         .validate();
 
-    expect((await sync(['--force'])).packages.single, isA<PackageRemoved>());
+    await check(
+      sync(['--force']),
+    ).completes((it) => it.packages.single.isA<PackageRemoved>());
     await d.nothing('app/lib/src/third_party/foo').validate();
   });
 
@@ -611,7 +636,7 @@ vendored_dependencies:
     ).create();
 
     final result = await sync();
-    expect(result.rewrittenFiles, [
+    check(result.rewrittenFiles).deepEquals([
       'lib/myapp.dart',
       'lib/src/third_party/copied/copied.dart',
       'tool/gen.dart',
@@ -626,7 +651,7 @@ vendored_dependencies:
 
     // An import of the package from pub that is written later is left alone.
     project.write('lib/later.dart', "import 'package:foo/foo.dart';\n");
-    expect((await sync()).rewrittenFiles, isEmpty);
+    await check(sync()).completes((it) => it.rewrittenFiles.isEmpty());
     await d
         .file('app/lib/later.dart', "import 'package:foo/foo.dart';\n")
         .validate();
@@ -641,17 +666,22 @@ vendored_dependencies:
     await app(vendorYaml: vendorFoo).create();
     project.write(copied, source('package:foo/foo.dart'));
 
-    expect((await sync()).rewrittenFiles, [copied]);
-    expect(
+    await check(
+      sync(),
+    ).completes((it) => it.rewrittenFiles.deepEquals([copied]));
+    check(
       project.read(copied),
-      source('package:myapp/src/third_party/foo/lib/foo.dart'),
-    );
-    expect((await project.run(['verify'])).exitCode, 0);
+    ).equals(source('package:myapp/src/third_party/foo/lib/foo.dart'));
+    await check(
+      project.run(['verify']),
+    ).completes((it) => it.exitCode.equals(0));
 
     // Removing the rewrite reverses it there as well.
     project.write('vendor.yaml', 'vendored_dependencies: {}\n');
-    expect((await sync()).rewrittenFiles, [copied]);
-    expect(project.read(copied), source('package:foo/foo.dart'));
+    await check(
+      sync(),
+    ).completes((it) => it.rewrittenFiles.deepEquals([copied]));
+    check(project.read(copied)).equals(source('package:foo/foo.dart'));
     await d.nothing('app/lib/src/third_party/foo').validate();
   });
 
@@ -667,12 +697,9 @@ vendored_dependencies:
     ).create();
 
     final result = await project.run(['sync']);
-    expect(result.exitCode, isNot(0));
-    expect(
-      result.err,
-      contains(
-        'lib/src/third_party/foo, which exists and is not in vendor.lock',
-      ),
+    check(result.exitCode).not((it) => it.equals(0));
+    check(result.err).contains(
+      'lib/src/third_party/foo, which exists and is not in vendor.lock',
     );
     await d.dir('app', [
       d.nothing('vendor.lock'),
@@ -703,11 +730,10 @@ vendored_dependencies:
 
     for (final command in ['sync', 'status', 'verify']) {
       final result = await project.run([command]);
-      expect(result.exitCode, ExitCode.config.code);
-      expect(
+      check(result.exitCode).equals(ExitCode.config.code);
+      check(
         result.err,
-        contains('"../../../test" cannot be the name of a vendored package'),
-      );
+      ).contains('"../../../test" cannot be the name of a vendored package');
     }
     await d.dir('app/test', [
       d.file('a_test.dart', 'void main() {}\n'),
@@ -729,8 +755,8 @@ vendored_dependencies:
     ).create();
 
     final result = await project.run(['sync']);
-    expect(result.exitCode, isNot(0));
-    expect(result.err, contains('Package foo has no version 9.9.9'));
+    check(result.exitCode).not((it) => it.equals(0));
+    check(result.err).contains('Package foo has no version 9.9.9');
     await d.dir('app', [
       d.file('vendor.lock', isNot(contains('foo'))),
       d.dir('lib/src/third_party', [d.dir('bar'), d.nothing('foo')]),
@@ -742,8 +768,8 @@ vendored_dependencies:
       project.read('vendor.yaml').replaceFirst('9.9.9', '1.0.0'),
     );
     final packages = (await sync()).packages;
-    expect(packages[0], isA<PackageUnchanged>());
-    expect(packages[1], isA<PackageAdded>());
+    check(packages[0]).isA<PackageUnchanged>();
+    check(packages[1]).isA<PackageAdded>();
   });
 
   test('fails when the archive differs from vendor.lock', () async {
@@ -755,8 +781,8 @@ vendored_dependencies:
     );
 
     final result = await project.run(['sync']);
-    expect(result.exitCode, isNot(0));
-    expect(result.err, contains('but vendor.lock pins'));
+    check(result.exitCode).not((it) => it.equals(0));
+    check(result.err).contains('but vendor.lock pins');
   });
 
   test('fails when the archive is not the one the repository lists', () async {
@@ -775,24 +801,23 @@ vendored_dependencies:
         'has sha256 ${project.server.archiveHash('foo', '6.6.6')}, '
         'but vendor.lock pins';
     final result = await project.run(['sync', '--force']);
-    expect(result.exitCode, isNot(0));
-    expect(result.err, contains(refusal));
+    check(result.exitCode).not((it) => it.equals(0));
+    check(result.err).contains(refusal);
     final verify = await project.run(['verify']);
-    expect(verify.exitCode, isNot(0));
-    expect(verify.out, contains(refusal));
-    expect(project.read('vendor.lock'), lock);
-    expect(
+    check(verify.exitCode).not((it) => it.equals(0));
+    check(verify.out).contains(refusal);
+    check(project.read('vendor.lock')).equals(lock);
+    check(
       project.read('lib/src/third_party/foo/lib/foo.dart'),
-      isNot(contains('evil')),
-    );
+    ).not((it) => it.contains('evil'));
 
     // A package that is not pinned yet is refused as well.
     await app(vendorYaml: vendorFoo).create();
     File(d.path('app/vendor.lock')).deleteSync();
     Directory(d.path('app/lib/src')).deleteSync(recursive: true);
     final unpinned = await project.run(['sync']);
-    expect(unpinned.exitCode, isNot(0));
-    expect(unpinned.err, contains('but the repository lists'));
+    check(unpinned.exitCode).not((it) => it.equals(0));
+    check(unpinned.err).contains('but the repository lists');
     await d.nothing('app/vendor.lock').validate();
     await d.nothing('app/lib/src/third_party/foo').validate();
   });
@@ -801,12 +826,13 @@ vendored_dependencies:
     project.server.provideHashes = false;
     await app(vendorYaml: vendorFoo).create();
     await sync();
-    expect(
+    check(
       project.read('vendor.lock'),
-      contains('sha256: ${project.server.archiveHash('foo', '1.0.0')}\n'),
-    );
+    ).contains('sha256: ${project.server.archiveHash('foo', '1.0.0')}\n');
     Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-    expect((await project.run(['verify'])).exitCode, 0);
+    await check(
+      project.run(['verify']),
+    ).completes((it) => it.exitCode.equals(0));
   });
 
   group('language version', () {
@@ -844,7 +870,9 @@ vendored_dependencies:
         d.file('old.dart', "part 'part.dart';\n\nvoid old() {}\n"),
         d.file('marked.dart', '// @dart=2.12\nvoid marked() {}\n'),
       ]).validate();
-      expect(project.read('vendor.lock'), isNot(contains('language_version')));
+      check(
+        project.read('vendor.lock'),
+      ).not((it) => it.contains('language_version'));
     });
 
     test('upstream writes the language version of the package', () async {
@@ -858,41 +886,34 @@ vendored_dependencies:
         d.file('part.dart', "// @dart=2.19\n\npart of 'old.dart';\n"),
         d.file('marked.dart', '// @dart=2.19\nvoid marked() {}\n'),
       ]).validate();
-      expect(
-        project.read('vendor.lock'),
-        contains('language_version: upstream'),
-      );
+      check(project.read('vendor.lock')).contains('language_version: upstream');
     });
 
     test('X.Y writes that version', () async {
       await app(vendorYaml: vendorOld('3.0')).create();
       await sync();
-      expect(
+      check(
         project.read('lib/src/third_party/old/lib/old.dart'),
-        startsWith('// @dart=3.0\n'),
-      );
+      ).startsWith('// @dart=3.0\n');
 
       // Changing the option replaces the markers.
       project.write('vendor.yaml', vendorOld('inherit'));
-      expect((await sync()).packages.single, isA<PackageUpdated>());
-      expect(
+      await check(
+        sync(),
+      ).completes((it) => it.packages.single.isA<PackageUpdated>());
+      check(
         project.read('lib/src/third_party/old/lib/old.dart'),
-        startsWith('part '),
-      );
+      ).startsWith('part ');
     });
 
     test('fails when it exceeds the root SDK constraint', () async {
       await app(vendorYaml: vendorOld('3.10')).create();
       final result = await project.run(['sync']);
-      expect(result.exitCode, isNot(0));
-      expect(
-        result.err,
-        allOf(
-          contains('language_version 3.10 of old is newer'),
-          contains('language version 3.5 of the root package'),
-          contains('^3.10.0'),
-        ),
-      );
+      check(result.exitCode).not((it) => it.equals(0));
+      check(result.err)
+        ..contains('language_version 3.10 of old is newer')
+        ..contains('language version 3.5 of the root package')
+        ..contains('^3.10.0');
       await d.nothing('app/lib/src/third_party/old').validate();
     });
 
@@ -906,21 +927,19 @@ vendored_dependencies:
 ''',
       ).create();
       final result = await project.run(['sync']);
-      expect(result.exitCode, isNot(0));
-      expect(
-        result.err,
-        allOf(
-          contains('Package newer requires Dart SDK 3.8.0'),
-          contains('Raise the SDK constraint in pubspec.yaml to ^3.8.0'),
-        ),
-      );
-      expect(project.read('pubspec.yaml'), contains('sdk: ^3.5.0'));
+      check(result.exitCode).not((it) => it.equals(0));
+      check(result.err)
+        ..contains('Package newer requires Dart SDK 3.8.0')
+        ..contains('Raise the SDK constraint in pubspec.yaml to ^3.8.0');
+      check(project.read('pubspec.yaml')).contains('sdk: ^3.5.0');
 
       project.write(
         'pubspec.yaml',
         project.read('pubspec.yaml').replaceFirst('^3.5.0', '^3.8.0'),
       );
-      expect((await sync()).packages.single, isA<PackageAdded>());
+      await check(
+        sync(),
+      ).completes((it) => it.packages.single.isA<PackageAdded>());
     });
   });
 
@@ -940,21 +959,21 @@ vendored_dependencies:
 ''';
     await app(sdk: '^3.5.0', vendorYaml: vendorYaml).create();
     await sync();
-    expect(
+    check(
       project.read('lib/src/third_party/styled/lib/a.dart'),
-      contains('  g(\n    1,\n    2,\n  );'),
-    );
+    ).contains('  g(\n    1,\n    2,\n  );');
 
     // A new SDK constraint changes the formatting, sync applies it.
     project.write(
       'pubspec.yaml',
       project.read('pubspec.yaml').replaceFirst('^3.5.0', '^3.8.0'),
     );
-    expect((await sync()).packages.single, isA<PackageUpdated>());
-    expect(
+    await check(
+      sync(),
+    ).completes((it) => it.packages.single.isA<PackageUpdated>());
+    check(
       project.read('lib/src/third_party/styled/lib/a.dart'),
-      contains('  g(1, 2);'),
-    );
+    ).contains('  g(1, 2);');
   });
 
   test('renaming the root package updates the vendored imports', () async {
@@ -965,12 +984,13 @@ vendored_dependencies:
       project.read('pubspec.yaml').replaceFirst('myapp', 'renamed'),
     );
 
-    expect((await sync()).packages.single, isA<PackageUpdated>());
-    expect(
+    await check(
+      sync(),
+    ).completes((it) => it.packages.single.isA<PackageUpdated>());
+    check(
       project.read('lib/src/third_party/foo/lib/foo.dart'),
-      contains("import 'package:renamed/src/third_party/foo/lib/src/a.dart';"),
-    );
-    expect(project.read('vendor.lock'), contains('root_package: renamed'));
+    ).contains("import 'package:renamed/src/third_party/foo/lib/src/a.dart';");
+    check(project.read('vendor.lock')).contains('root_package: renamed');
   });
 
   test('uses the repository named in vendor.yaml', () async {
@@ -985,11 +1005,12 @@ vendored_dependencies:
 ''',
     ).create();
     await sync();
-    expect(
+    check(
       project.read('vendor.lock'),
-      contains('hosted: ${project.server.url}/\n'),
-    );
-    expect((await sync()).packages.single, isA<PackageUnchanged>());
+    ).contains('hosted: ${project.server.url}/\n');
+    await check(
+      sync(),
+    ).completes((it) => it.packages.single.isA<PackageUnchanged>());
   });
 
   test('fails on a pubspec.yaml that cannot be read', () async {
@@ -1007,8 +1028,10 @@ vendored_dependencies:
       project.write('pubspec.yaml', pubspec);
       for (final command in ['sync', 'verify', 'status']) {
         final result = await project.run([command]);
-        expect(result.exitCode, ExitCode.config.code);
-        expect(result.err, allOf(contains(message), contains('pubspec.yaml')));
+        check(result.exitCode).equals(ExitCode.config.code);
+        check(result.err)
+          ..contains(message)
+          ..contains('pubspec.yaml');
       }
     }
   });
@@ -1026,28 +1049,23 @@ vendored_dependencies:
     project.server.provideHashes = false;
     await app(vendorYaml: vendorFoo.replaceFirst('1.0.0', '3.0.0')).create();
     final result = await project.run(['sync']);
-    expect(result.exitCode, ExitCode.data.code);
-    expect(
-      result.err,
-      allOf(
-        contains('Unable to read the pubspec.yaml of foo: '),
-        contains('line 3'),
-      ),
-    );
+    check(result.exitCode).equals(ExitCode.data.code);
+    check(result.err)
+      ..contains('Unable to read the pubspec.yaml of foo: ')
+      ..contains('line 3');
   });
 
   test('fails without vendor.yaml and on invalid configuration', () async {
     await app().create();
     var result = await project.run(['sync']);
-    expect(result.exitCode, isNot(0));
-    expect(result.err, contains('There is no vendor.yaml'));
+    check(result.exitCode).not((it) => it.equals(0));
+    check(result.err).contains('There is no vendor.yaml');
 
     project.write('vendor.yaml', 'vendored_dependencies:\n  foo: {}\n');
     result = await project.run(['sync']);
-    expect(result.exitCode, isNot(0));
-    expect(
-      result.err,
-      allOf(contains('Missing "package"'), contains('line 2')),
-    );
+    check(result.exitCode).not((it) => it.equals(0));
+    check(result.err)
+      ..contains('Missing "package"')
+      ..contains('line 2');
   });
 }

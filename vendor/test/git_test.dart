@@ -14,6 +14,7 @@
 
 import 'dart:io' show Directory, File, Platform, Process;
 
+import 'package:checks/checks.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
@@ -31,7 +32,7 @@ void main() {
 
   test('open() creates the repository once', () async {
     final head = File(d.path('repo/.git/HEAD'));
-    expect(head.existsSync(), isTrue);
+    check(head.existsSync()).isTrue();
     await d.dir('empty').create();
     await repository.updateRef(
       'HEAD',
@@ -44,14 +45,16 @@ void main() {
       Git(Platform.environment, emptyFile: d.path('gitconfig')),
       d.path('repo'),
     );
-    expect(await again.resolve('HEAD'), isNotNull);
+    await check(again.resolve('HEAD')).completes((it) => it.isNotNull());
   });
 
   test('importTree() ignores file modes', () async {
     await d.dir('in', [d.file('run.sh', 'echo\n')]).create();
     final tree = await repository.importTree(d.path('in'));
     Process.runSync('chmod', ['+x', d.path('in/run.sh')]);
-    expect(await repository.importTree(d.path('in')), tree);
+    await check(
+      repository.importTree(d.path('in')),
+    ).completes((it) => it.equals(tree));
   }, testOn: '!windows');
 
   test('a repository that git cannot use is kept and fails', () async {
@@ -72,13 +75,12 @@ void main() {
     final contents = head.readAsStringSync();
     head.writeAsStringSync('');
     final damaged = await Repository.open(git, folder);
-    await expectLater(
-      damaged.importTree(d.path('empty')),
-      throwsA(isA<GitException>()),
-    );
+    await check(damaged.importTree(d.path('empty'))).throws<GitException>();
 
     head.writeAsStringSync(contents);
-    expect(await scratch.resolve('refs/vendor/base'), commit);
+    await check(
+      scratch.resolve('refs/vendor/base'),
+    ).completes((it) => it.equals(commit));
   });
 
   test('open() deletes the lock files of a command that was killed', () async {
@@ -94,7 +96,9 @@ void main() {
       Git(Platform.environment, emptyFile: d.path('gitconfig')),
       d.path('repo'),
     );
-    expect(await again.importTree(d.path('in')), tree);
+    await check(
+      again.importTree(d.path('in')),
+    ).completes((it) => it.equals(tree));
     await again.updateRef('refs/vendor/base', commit);
     await again.exportTree(tree, d.path('out'));
     await d.file('out/a.txt', 'a\n').validate();
@@ -121,12 +125,13 @@ void main() {
       d.file('binary.dat', [0, 1, 2, 13, 10, 255]),
       d.dir('sub/dir', [d.file('b.txt', 'b\n')]),
     ]).validate();
-    expect(await repository.importTree(d.path('out')), tree);
+    await check(
+      repository.importTree(d.path('out')),
+    ).completes((it) => it.equals(tree));
     // The working tree of the repository is not involved.
-    expect(
+    check(
       Directory(d.path('repo')).listSync().map((e) => p.basename(e.path)),
-      ['.git'],
-    );
+    ).deepEquals(['.git']);
   });
 
   test('files are stored byte for byte', () async {
@@ -159,15 +164,17 @@ void main() {
     final tree = await repository.importTree(d.path('in'));
     await repository.exportTree(tree, d.path('out'));
     await d.dir('out', files.contents).validate();
-    expect(await repository.importTree(d.path('out')), tree);
+    await check(
+      repository.importTree(d.path('out')),
+    ).completes((it) => it.equals(tree));
   });
 
   test('an empty folder is the empty tree', () async {
     await d.dir('empty').create();
     final tree = await repository.importTree(d.path('empty'));
-    expect(tree, '4b825dc642cb6eb9a060e54bf8d69288fbee4904');
+    check(tree).equals('4b825dc642cb6eb9a060e54bf8d69288fbee4904');
     await repository.exportTree(tree, d.path('out'));
-    expect(Directory(d.path('out')).listSync(), isEmpty);
+    check(Directory(d.path('out')).listSync()).isEmpty();
   });
 
   group('trees with symbolic links', () {
@@ -204,29 +211,24 @@ void main() {
     });
 
     test('entries() lists a tree', () async {
-      expect(
-        [
-          for (final entry in (await repository.entries(tree))!)
-            (entry.path, entry.isFile, entry.isLink, entry.isFolder),
-        ],
-        [
-          ('a.txt', true, false, false),
-          ('link.txt', false, true, false),
-          ('sub', false, false, true),
-        ],
-      );
-      expect(
-        [
-          for (final entry in (await repository.entries(
-            tree,
-            recursive: true,
-          ))!)
-            entry.path,
-        ],
-        ['a.txt', 'link.txt', 'sub/b.txt'],
-      );
-      expect(await repository.entries('$tree:missing'), isNull);
-      expect(await repository.readBlob(ids['link.txt']!), 'sub/b.txt');
+      check([
+        for (final entry in (await repository.entries(tree))!)
+          (entry.path, entry.isFile, entry.isLink, entry.isFolder),
+      ]).deepEquals([
+        ('a.txt', true, false, false),
+        ('link.txt', false, true, false),
+        ('sub', false, false, true),
+      ]);
+      check([
+        for (final entry in (await repository.entries(tree, recursive: true))!)
+          entry.path,
+      ]).deepEquals(['a.txt', 'link.txt', 'sub/b.txt']);
+      await check(
+        repository.entries('$tree:missing'),
+      ).completes((it) => it.isNull());
+      await check(
+        repository.readBlob(ids['link.txt']!),
+      ).completes((it) => it.equals('sub/b.txt'));
     });
 
     test('withFiles() puts files in a tree', () async {
@@ -234,21 +236,18 @@ void main() {
         'link.txt': ids['a.txt']!,
         'new/c.txt': ids['sub/b.txt']!,
       });
-      expect(
-        {
-          for (final entry in (await repository.entries(
-            changed,
-            recursive: true,
-          ))!)
-            entry.path: (entry.id, entry.isFile),
-        },
-        {
-          'a.txt': (ids['a.txt'], true),
-          'link.txt': (ids['a.txt'], true),
-          'new/c.txt': (ids['sub/b.txt'], true),
-          'sub/b.txt': (ids['sub/b.txt'], true),
-        },
-      );
+      check({
+        for (final entry in (await repository.entries(
+          changed,
+          recursive: true,
+        ))!)
+          entry.path: (entry.id, entry.isFile),
+      }).deepEquals({
+        'a.txt': (ids['a.txt'], true),
+        'link.txt': (ids['a.txt'], true),
+        'new/c.txt': (ids['sub/b.txt'], true),
+        'sub/b.txt': (ids['sub/b.txt'], true),
+      });
     });
   });
 
@@ -266,12 +265,12 @@ void main() {
     final a = await repository.importTree(d.path('a'));
     final b = await repository.importTree(d.path('b'));
 
-    expect((await repository.changes(a, b)).map((c) => '$c'), [
+    check((await repository.changes(a, b)).map((c) => '$c')).deepEquals([
       'deleted deleted.txt',
       'added lib/added file.txt',
       'modified modified.txt',
     ]);
-    expect(await repository.changes(a, a), isEmpty);
+    await check(repository.changes(a, a)).completes((it) => it.isEmpty());
   });
 
   test('commits are deterministic and readable', () async {
@@ -282,25 +281,36 @@ void main() {
     final tree = await repository.importTree(d.path('a'));
 
     final base = await repository.commit(tree, message: 'base\n\n{"a": 1}');
-    expect(await repository.commit(tree, message: 'base\n\n{"a": 1}'), base);
+    await check(
+      repository.commit(tree, message: 'base\n\n{"a": 1}'),
+    ).completes((it) => it.equals(base));
     final child = await repository.commit(
       tree,
       parents: [base],
       message: 'child',
     );
-    expect(child, isNot(base));
+    check(child).not((it) => it.equals(base));
 
-    expect(await repository.readCommit(base), (
-      commit: base,
-      tree: tree,
-      message: 'base\n\n{"a": 1}',
-    ));
-    expect(await repository.treeOf(child), tree);
-    expect(await repository.readCommit('refs/vendor/missing'), isNull);
-    expect(await repository.history('refs/vendor/missing'), isEmpty);
-    expect(await repository.readFile(tree, 'pubspec.yaml'), 'name: a\n');
-    expect(await repository.readFile(tree, 'lib/a.dart'), '// a\n');
-    expect(await repository.readFile(tree, 'missing.txt'), isNull);
+    await check(repository.readCommit(base)).completes(
+      (it) =>
+          it.equals((commit: base, tree: tree, message: 'base\n\n{"a": 1}')),
+    );
+    await check(repository.treeOf(child)).completes((it) => it.equals(tree));
+    await check(
+      repository.readCommit('refs/vendor/missing'),
+    ).completes((it) => it.isNull());
+    await check(
+      repository.history('refs/vendor/missing'),
+    ).completes((it) => it.isEmpty());
+    await check(
+      repository.readFile(tree, 'pubspec.yaml'),
+    ).completes((it) => it.equals('name: a\n'));
+    await check(
+      repository.readFile(tree, 'lib/a.dart'),
+    ).completes((it) => it.equals('// a\n'));
+    await check(
+      repository.readFile(tree, 'missing.txt'),
+    ).completes((it) => it.isNull());
   });
 
   test('refs', () async {
@@ -309,13 +319,19 @@ void main() {
       await repository.importTree(d.path('empty')),
       message: 'x',
     );
-    expect(await repository.resolve('refs/vendor/upstream'), isNull);
+    await check(
+      repository.resolve('refs/vendor/upstream'),
+    ).completes((it) => it.isNull());
     await repository.updateRef('refs/vendor/upstream', commit);
-    expect(await repository.resolve('refs/vendor/upstream'), commit);
+    await check(
+      repository.resolve('refs/vendor/upstream'),
+    ).completes((it) => it.equals(commit));
     await repository.deleteRef('refs/vendor/upstream');
     await repository.deleteRef('refs/vendor/upstream');
-    expect(await repository.resolve('refs/vendor/upstream'), isNull);
-    expect(await repository.resolve('--version'), isNull);
+    await check(
+      repository.resolve('refs/vendor/upstream'),
+    ).completes((it) => it.isNull());
+    await check(repository.resolve('--version')).completes((it) => it.isNull());
   });
 
   test('does not read the configuration of the user', () async {
@@ -348,18 +364,17 @@ void main() {
     await d.file('out/a.txt', 'one\r\ntwo\r\n').validate();
     await d.nothing('elsewhere').validate();
     // Equal content gives equal ids, whoever commits it.
-    expect(tree, await repository.importTree(d.path('in')));
-    expect(commit, await repository.commit(tree, message: 'café'));
+    check(tree).equals(await repository.importTree(d.path('in')));
+    check(commit).equals(await repository.commit(tree, message: 'café'));
   });
 
   test('failures carry the output of git', () async {
-    expect(
-      () => repository.treeOf('0000000000000000000000000000000000000000'),
-      throwsA(
-        isA<GitException>()
-            .having((e) => e.exitCode, 'exitCode', isNot(0))
-            .having((e) => e.toString(), 'toString()', contains('rev-parse')),
-      ),
+    await check(
+      repository.treeOf('0000000000000000000000000000000000000000'),
+    ).throws<GitException>(
+      (it) => it
+        ..has((e) => e.exitCode, 'exitCode').not((it) => it.equals(0))
+        ..has((e) => e.toString(), 'toString()').contains('rev-parse'),
     );
   });
 
@@ -384,32 +399,42 @@ void main() {
 
     test('diff() is plain git diff output', () async {
       final diff = await repository.diff(base, changed);
-      expect(diff, startsWith('diff --git a/a.txt b/a.txt\nindex '));
-      expect(
-        diff,
-        allOf(
-          contains(
-            '--- a/a.txt\n+++ b/a.txt\n@@ -1,5 +1,5 @@\n one\n-two\n+TWO\n',
-          ),
-          contains('GIT binary patch\n'),
-          contains('diff --git a/removed.txt b/removed.txt\ndeleted file mode'),
-          contains('diff --git a/new dir/added.txt b/new dir/added.txt\n'),
-          // Object ids are not abbreviated, the output is the same in any
-          // repository.
-          matches(RegExp(r'index [0-9a-f]{40}\.\.[0-9a-f]{40} 100644\n')),
-        ),
-      );
-      expect(await repository.diff(base, base), isEmpty);
+      check(diff).startsWith('diff --git a/a.txt b/a.txt\nindex ');
+      check(diff)
+        ..contains(
+          '--- a/a.txt\n+++ b/a.txt\n@@ -1,5 +1,5 @@\n one\n-two\n+TWO\n',
+        )
+        ..contains('GIT binary patch\n')
+        ..contains('diff --git a/removed.txt b/removed.txt\ndeleted file mode')
+        ..contains('diff --git a/new dir/added.txt b/new dir/added.txt\n')
+        // Object ids are not abbreviated, the output is the same in any
+        // repository.
+        ..matchesPattern(
+          RegExp(r'index [0-9a-f]{40}\.\.[0-9a-f]{40} 100644\n'),
+        );
+      await check(repository.diff(base, base)).completes((it) => it.isEmpty());
     });
 
     test('apply() applies and un-applies a patch exactly', () async {
       final diff = await repository.diff(base, changed);
-      expect(await repository.apply(base, diff), changed);
-      expect(await repository.apply(changed, diff, reverse: true), base);
-      expect(await repository.apply(changed, diff), isNull);
-      expect(await repository.apply(base, diff, reverse: true), isNull);
-      expect(await repository.apply(base, ''), base);
-      expect(await repository.apply(base, 'not a patch\n'), isNull);
+      await check(
+        repository.apply(base, diff),
+      ).completes((it) => it.equals(changed));
+      await check(
+        repository.apply(changed, diff, reverse: true),
+      ).completes((it) => it.equals(base));
+      await check(
+        repository.apply(changed, diff),
+      ).completes((it) => it.isNull());
+      await check(
+        repository.apply(base, diff, reverse: true),
+      ).completes((it) => it.isNull());
+      await check(
+        repository.apply(base, ''),
+      ).completes((it) => it.equals(base));
+      await check(
+        repository.apply(base, 'not a patch\n'),
+      ).completes((it) => it.isNull());
     });
 
     test('apply() ignores file modes', () async {
@@ -421,18 +446,18 @@ void main() {
           '@@ -0,0 +1 @@\n'
           '+echo\n';
       final tree = await repository.apply(base, added);
-      expect(
-        tree,
+      check(tree).equals(
         await repository.apply(base, added.replaceFirst('100755', '100644')),
       );
-      expect(
-        await repository.diff(base, tree!),
-        contains('new file mode 100644\n'),
-      );
+      await check(
+        repository.diff(base, tree!),
+      ).completes((it) => it.contains('new file mode 100644\n'));
       // A patch that changes a mode only changes nothing.
       const mode =
           'diff --git a/a.txt b/a.txt\nold mode 100644\nnew mode 100755\n';
-      expect(await repository.apply(base, mode), base);
+      await check(
+        repository.apply(base, mode),
+      ).completes((it) => it.equals(base));
     });
 
     test(
@@ -484,9 +509,9 @@ void main() {
         }
 
         final result = await run(other);
-        expect(result, await run(repository));
-        expect(result['applied'], changed);
-        expect(result['conflicts'], ['a.txt']);
+        check(result).deepEquals(await run(repository));
+        check(result['applied']).equals(changed);
+        check(result['conflicts']).isA<List<String>>().deepEquals(['a.txt']);
       },
     );
 
@@ -498,7 +523,7 @@ void main() {
       ]).create();
       final other = await repository.importTree(d.path('other'));
       final diff = await repository.diff(base, changed);
-      expect(await repository.apply(other, diff), isNull);
+      await check(repository.apply(other, diff)).completes((it) => it.isNull());
     });
 
     test('history() lists a stack from its first commit', () async {
@@ -508,10 +533,12 @@ void main() {
         parents: [first],
         message: 'my-patch',
       );
-      expect(await repository.history(second), [
-        (commit: first, tree: base, subject: '{"base": true}'),
-        (commit: second, tree: changed, subject: 'my-patch'),
-      ]);
+      await check(repository.history(second)).completes(
+        (it) => it.deepEquals([
+          (commit: first, tree: base, subject: '{"base": true}'),
+          (commit: second, tree: changed, subject: 'my-patch'),
+        ]),
+      );
     });
 
     group('cherryPick()', () {
@@ -543,7 +570,7 @@ void main() {
           d.file('upstream.txt', 'new\n'),
         ]);
         final merge = await repository.cherryPick(patchCommit, onto: onto);
-        expect(merge.conflicts, isEmpty);
+        check(merge.conflicts).isEmpty();
         await repository.exportTree(merge.tree, d.path('out'));
         await d.dir('out', [
           d.file('a.txt', 'one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\n'),
@@ -565,24 +592,22 @@ void main() {
           d.file('removed.txt', 'bye\n'),
         ]);
         final merge = await repository.cherryPick(patchCommit, onto: onto);
-        expect(merge.conflicts, ['a.txt']);
+        check(merge.conflicts).deepEquals(['a.txt']);
         await repository.exportTree(merge.tree, d.path('out'));
-        expect(
+        check(
           File(d.path('out/a.txt')).readAsStringSync(),
-          contains('\n<<<<<<< '),
-        );
+        ).contains('\n<<<<<<< ');
         // The working tree of the repository has the attributes now.
-        expect(
-          await repository.diff(base, changed),
-          contains('@@ -1,5 +1,5 @@\n one\n-two\n+TWO\n'),
-        );
+        await check(
+          repository.diff(base, changed),
+        ).completes((it) => it.contains('@@ -1,5 +1,5 @@\n one\n-two\n+TWO\n'));
       });
 
       test('gives the same tree when the change is there already', () async {
         final onto = await repository.commit(changed, message: 'onto');
         final merge = await repository.cherryPick(patchCommit, onto: onto);
-        expect(merge.conflicts, isEmpty);
-        expect(merge.tree, changed);
+        check(merge.conflicts).isEmpty();
+        check(merge.tree).equals(changed);
       });
 
       test('reports conflicts and leaves markers in the tree', () async {
@@ -592,7 +617,7 @@ void main() {
           d.file('removed.txt', 'changed\n'),
         ]);
         final merge = await repository.cherryPick(patchCommit, onto: onto);
-        expect(merge.conflicts, ['a.txt', 'removed.txt']);
+        check(merge.conflicts).deepEquals(['a.txt', 'removed.txt']);
         await repository.exportTree(merge.tree, d.path('out'));
         await d.dir('out', [
           d.file(
@@ -612,8 +637,8 @@ void main() {
           patchCommit,
           onto: baseCommit,
         );
-        expect(again.conflicts, isEmpty);
-        expect(again.tree, changed);
+        check(again.conflicts).isEmpty();
+        check(again.tree).equals(changed);
       });
     });
   });

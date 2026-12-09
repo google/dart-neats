@@ -15,6 +15,7 @@
 import 'dart:convert' show jsonDecode;
 import 'dart:io' show File, Platform;
 
+import 'package:checks/checks.dart';
 import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
@@ -97,7 +98,7 @@ final class TestProject {
   /// result. The command must exit with [exitCode].
   Future<Result> runJson(List<String> arguments, {int exitCode = 0}) async {
     final result = await run([...arguments, '--json']);
-    expect(result.exitCode, exitCode, reason: result.err);
+    check(because: result.err, result.exitCode).equals(exitCode);
     return Result.fromJson(jsonDecode(result.out) as Map<String, Object?>);
   }
 
@@ -108,7 +109,7 @@ final class TestProject {
         (Result.fromJson(jsonDecode(result.out) as Map<String, Object?>)
                 as VerifyResult)
             .problems;
-    expect(result.exitCode, problems.isEmpty ? 0 : 1);
+    check(result.exitCode).equals(problems.isEmpty ? 0 : 1);
     return problems;
   }
 

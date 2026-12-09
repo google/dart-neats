@@ -15,6 +15,7 @@
 import 'dart:convert' show jsonDecode;
 import 'dart:io' show File, Platform, Process;
 
+import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/cli.dart';
@@ -42,16 +43,18 @@ vendored_dependencies:
 
   test('runs sync when no command is given', () async {
     final result = await project.run([]);
-    expect(result.exitCode, 0);
-    expect(result.out, 'Added lib/src/third_party/foo\n');
-    expect(project.log, contains('Vendoring foo into lib/src/third_party/foo'));
+    check(result.exitCode).equals(0);
+    check(result.out).equals('Added lib/src/third_party/foo\n');
+    check(project.log).contains('Vendoring foo into lib/src/third_party/foo');
 
-    expect((await project.run([])).out, 'Vendored packages are up to date.\n');
+    check(
+      (await project.run([])).out,
+    ).equals('Vendored packages are up to date.\n');
   });
 
   test('--json prints only JSON on the standard output', () async {
     final result = await project.run(['sync', '--json']);
-    expect(jsonDecode(result.out), {
+    check(jsonDecode(result.out)).isA<Map<String, Object?>>().deepEquals({
       'result': 'sync',
       'packages': [
         {'name': 'foo', 'change': 'added'},
@@ -63,28 +66,23 @@ vendored_dependencies:
 
   test('--help', () async {
     final result = await project.run(['--help']);
-    expect(result.exitCode, 0);
-    expect(
-      result.out,
-      allOf([
-        contains('Usage: dart run vendor [command] [arguments]'),
-        contains('sync'),
-        contains('verify'),
-        contains('status'),
-        contains('add'),
-        contains('remove'),
-        contains('upgrade'),
-        contains('patch'),
-        contains('continue'),
-        contains('abort'),
-      ]),
-    );
+    check(result.exitCode).equals(0);
+    check(result.out)
+      ..contains('Usage: dart run vendor [command] [arguments]')
+      ..contains('sync')
+      ..contains('verify')
+      ..contains('status')
+      ..contains('add')
+      ..contains('remove')
+      ..contains('upgrade')
+      ..contains('patch')
+      ..contains('continue')
+      ..contains('abort');
     await d.nothing('app/vendor.lock').validate();
 
-    expect(
+    check(
       (await project.run(['sync', '--help'])).out,
-      contains('Usage: dart run vendor sync [arguments]'),
-    );
+    ).contains('Usage: dart run vendor sync [arguments]');
   });
 
   test('usage errors', () async {
@@ -94,8 +92,8 @@ vendored_dependencies:
       ['sync', '--unknown'],
     ]) {
       final result = await project.run(arguments);
-      expect(result.exitCode, 64, reason: '$arguments');
-      expect(result.err, contains('Usage: dart run vendor'));
+      check(because: '$arguments', result.exitCode).equals(64);
+      check(result.err).contains('Usage: dart run vendor');
     }
   });
 
@@ -109,10 +107,9 @@ vendored_dependencies:
       ['verify', '--json'],
     ]) {
       final result = await project.run(arguments);
-      expect(result.exitCode, 78);
-      expect(result.out, isEmpty);
-      expect(
-        result.err,
+      check(result.exitCode).equals(78);
+      check(result.out).isEmpty();
+      check(result.err).equals(
         'There is no package configuration for ${d.path('app')}, run '
         '"dart pub get".\n',
       );
@@ -123,7 +120,7 @@ vendored_dependencies:
     File(d.path('.dart_tool/package_config.json'))
       ..createSync(recursive: true)
       ..writeAsStringSync(contents);
-    expect((await project.run(['status'])).exitCode, 0);
+    check((await project.run(['status'])).exitCode).equals(0);
   });
 
   test('--directory selects the root package', () async {
@@ -133,8 +130,8 @@ vendored_dependencies:
       out: out,
       err: StringBuffer(),
     );
-    expect(exitCode, 0);
-    expect(jsonDecode('$out'), {
+    check(exitCode).equals(0);
+    check(jsonDecode('$out')).isA<Map<String, Object?>>().deepEquals({
       'result': 'status',
       'packages': [
         {
@@ -159,9 +156,11 @@ vendored_dependencies:
       d.path('missing'),
       'verify',
     ]);
-    expect(result.stdout, isEmpty);
-    expect(result.stderr, contains('There is no package configuration for '));
-    expect(result.exitCode, 78);
-    expect(packageVersion, isNotEmpty);
+    check(result.stdout).isA<String>().isEmpty();
+    check(
+      result.stderr,
+    ).isA<String>().contains('There is no package configuration for ');
+    check(result.exitCode).equals(78);
+    check(packageVersion).isNotEmpty();
   });
 }

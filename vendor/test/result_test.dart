@@ -14,6 +14,7 @@
 
 import 'dart:convert' show jsonDecode, jsonEncode;
 
+import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:vendor/src/result.dart';
 
@@ -100,16 +101,15 @@ void main() {
     for (final result in results) {
       final json = jsonEncode(result.toJson());
       final parsed = Result.fromJson(jsonDecode(json) as Map<String, Object?>);
-      expect(parsed.runtimeType, result.runtimeType);
-      expect(jsonEncode(parsed.toJson()), json);
+      check(parsed.runtimeType).equals(result.runtimeType);
+      check(jsonEncode(parsed.toJson())).equals(json);
     }
   });
 
   test('unknown results are rejected', () {
-    expect(() => Result.fromJson({'result': 'other'}), throwsFormatException);
-    expect(
+    check(() => Result.fromJson({'result': 'other'})).throws<FormatException>();
+    check(
       () => PackageChange.fromJson({'name': 'a', 'change': 'other'}),
-      throwsFormatException,
-    );
+    ).throws<FormatException>();
   });
 }

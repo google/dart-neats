@@ -14,6 +14,7 @@
 
 import 'dart:io' show Directory, File, Platform, Process;
 
+import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/config.dart';
@@ -21,6 +22,7 @@ import 'package:vendor/src/exceptions.dart';
 import 'package:vendor/src/git.dart';
 import 'package:vendor/src/source/git.dart';
 
+import '../checks_ext.dart';
 import '../test_git_repository.dart';
 import '../test_project.dart';
 
@@ -72,7 +74,9 @@ void main() {
       }, emptyFile: d.path('gitconfig')),
       d.path('scratch'),
     );
-    expect(await fetchGitCommit(project.context, configured, source), second);
+    await check(
+      fetchGitCommit(project.context, configured, source),
+    ).completes((it) => it.equals(second));
     await d.nothing('hooks/ran').validate();
   });
 
@@ -84,61 +88,78 @@ void main() {
         commit: commit,
       );
 
-  Matcher failsWith(String message) => throwsA(
-    isA<VendorFailure>().having((e) => e.message, 'message', contains(message)),
-  );
-
   test('fetches the default branch, a branch, a tag and a commit', () async {
-    expect(await fetch(), second);
-    expect(await fetch(ref: 'main'), second);
-    expect(await fetch(ref: 'feature'), feature);
-    expect(await fetch(ref: 'refs/heads/feature'), feature);
-    expect(await fetch(ref: 'v1'), first);
-    expect(await fetch(ref: first), first);
-    expect(await fetch(ref: feature.substring(0, 10)), feature);
+    await check(fetch()).completes((it) => it.equals(second));
+    await check(fetch(ref: 'main')).completes((it) => it.equals(second));
+    await check(fetch(ref: 'feature')).completes((it) => it.equals(feature));
+    await check(
+      fetch(ref: 'refs/heads/feature'),
+    ).completes((it) => it.equals(feature));
+    await check(fetch(ref: 'v1')).completes((it) => it.equals(first));
+    await check(fetch(ref: first)).completes((it) => it.equals(first));
+    await check(
+      fetch(ref: feature.substring(0, 10)),
+    ).completes((it) => it.equals(feature));
     for (final commit in [first, second, feature]) {
-      expect(await repository.readFile(commit, 'a.txt'), isNotNull);
+      await check(
+        repository.readFile(commit, 'a.txt'),
+      ).completes((it) => it.isNotNull());
     }
   });
 
   test('an annotated tag gives the commit it points to', () async {
     await upstream.run(['tag', '--annotate', 'v2', '--message', 'Version 2']);
-    expect(await fetch(ref: 'v2'), second);
+    await check(fetch(ref: 'v2')).completes((it) => it.equals(second));
   });
 
   test('a pinned commit is not fetched again', () async {
-    expect(await fetch(ref: 'main'), second);
+    await check(fetch(ref: 'main')).completes((it) => it.equals(second));
     Directory(upstream.path).deleteSync(recursive: true);
-    expect(await fetch(ref: 'main', commit: second), second);
-    expect(fetch(ref: 'main'), failsWith('Unable to fetch main from'));
+    await check(
+      fetch(ref: 'main', commit: second),
+    ).completes((it) => it.equals(second));
+    await check(fetch(ref: 'main')).throws<VendorFailure>(
+      (it) => it.message.contains('Unable to fetch main from'),
+    );
   });
 
   test('a pinned commit is fetched after the branch has moved', () async {
     final third = await upstream.commit([d.file('a.txt', '3\n')]);
-    expect(await fetch(ref: 'main', commit: second), second);
-    expect(await repository.resolve('$third^{commit}'), third);
+    await check(
+      fetch(ref: 'main', commit: second),
+    ).completes((it) => it.equals(second));
+    await check(
+      repository.resolve('$third^{commit}'),
+    ).completes((it) => it.equals(third));
     // The pin wins over what the ref names now.
-    expect(await fetch(ref: 'main', commit: first), first);
+    await check(
+      fetch(ref: 'main', commit: first),
+    ).completes((it) => it.equals(first));
   });
 
   test('fails when the pinned commit is gone', () async {
-    expect(
-      fetch(ref: 'main', commit: '1' * 40),
-      failsWith('Unable to fetch commit ${'1' * 40}, which vendor.lock pins'),
+    await check(fetch(ref: 'main', commit: '1' * 40)).throws<VendorFailure>(
+      (it) => it.message.contains(
+        'Unable to fetch commit ${'1' * 40}, which vendor.lock pins',
+      ),
     );
   });
 
   test('fails for a ref or repository that does not exist', () async {
-    expect(fetch(ref: 'missing'), failsWith('Unable to fetch missing from'));
-    expect(fetch(ref: 'abcdef1234'), failsWith('Unable to fetch abcdef1234'));
-    expect(
-      fetch(url: d.path('nowhere')),
-      failsWith('Unable to fetch HEAD from ${d.path('nowhere')}'),
+    await check(fetch(ref: 'missing')).throws<VendorFailure>(
+      (it) => it.message.contains('Unable to fetch missing from'),
+    );
+    await check(fetch(ref: 'abcdef1234')).throws<VendorFailure>(
+      (it) => it.message.contains('Unable to fetch abcdef1234'),
+    );
+    await check(fetch(url: d.path('nowhere'))).throws<VendorFailure>(
+      (it) =>
+          it.message.contains('Unable to fetch HEAD from ${d.path('nowhere')}'),
     );
   });
 
   test('a relative path is relative to the root package', () async {
-    expect(await fetch(url: '../upstream'), second);
+    await check(fetch(url: '../upstream')).completes((it) => it.equals(second));
   });
 
   group('readPackage()', () {
@@ -204,7 +225,7 @@ void main() {
       });
 
       final (files, links) = await read();
-      expect(files, {
+      check(files).deepEquals({
         'pubspec.yaml': 'name: foo\n',
         'LICENSE': 'license\n',
         'lib/foo.dart': '// foo\n',
@@ -218,7 +239,7 @@ void main() {
         'lib/physical.txt': 'license\n',
         if (!Platform.isWindows) 'lib/line\nbreak.dart': '// foo\n',
       });
-      expect(links, {'lib/shared': 'symbolic link to a folder'});
+      check(links).deepEquals({'lib/shared': 'symbolic link to a folder'});
     });
 
     test('other links are left, with what they are', () async {
@@ -254,8 +275,10 @@ void main() {
       const missing = 'symbolic link to a path that is not in the repository';
       const tooMany = 'symbolic link through more than 40 links';
       final (files, links) = await read();
-      expect(files.keys, ['lib/foo.dart', 'lib/src/a.dart', 'pubspec.yaml']);
-      expect(links, {
+      check(
+        files.keys,
+      ).deepEquals(['lib/foo.dart', 'lib/src/a.dart', 'pubspec.yaml']);
+      check(links).deepEquals({
         'lib/folder': folder,
         'lib/here': folder,
         'lib/root': folder,
@@ -284,18 +307,18 @@ void main() {
         for (var i = 2; i <= 41; i++) 'lib/$i.dart': '${i - 1}.dart',
       });
       final (files, links) = await read();
-      expect(files['lib/40.dart'], '// foo\n');
-      expect(links, {
-        'lib/41.dart': 'symbolic link through more than 40 links',
-      });
+      check(files['lib/40.dart']).equals('// foo\n');
+      check(
+        links,
+      ).deepEquals({'lib/41.dart': 'symbolic link through more than 40 links'});
     });
 
     test('the folder of the package is a folder of the commit', () async {
       await commitLinks({'link': 'lib'});
       for (final path in ['pkgs/foo', 'pkgs/foo/', './pkgs/foo']) {
-        expect((await read(path: path)).$1, contains('lib/foo.dart'));
+        check((await read(path: path)).$1).containsKey('lib/foo.dart');
       }
-      expect((await read(path: '.')).$1, contains('pkgs/foo/lib/foo.dart'));
+      check((await read(path: '.')).$1).containsKey('pkgs/foo/lib/foo.dart');
 
       for (final path in [
         'pkgs/missing',
@@ -304,11 +327,10 @@ void main() {
         '../pkgs/foo',
         '/pkgs/foo',
       ]) {
-        expect(
-          await readPackage(repository, commit: commit, path: path),
-          isNull,
-          reason: path,
-        );
+        await check(
+          because: path,
+          readPackage(repository, commit: commit, path: path),
+        ).completes((it) => it.isNull());
       }
     });
   });

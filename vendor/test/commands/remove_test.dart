@@ -14,6 +14,7 @@
 
 import 'dart:convert' show jsonEncode;
 
+import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/pub.dart';
@@ -70,10 +71,10 @@ int foo() => bar();
     await project.runJson(['patch', 'new', 'foo', 'my-fix']);
 
     final result = await remove(['foo']);
-    expect(result.name, 'foo');
-    expect(result.addedDependency, 'foo:^1.0.0');
-    expect(result.rewrittenFiles, ['bin/main.dart']);
-    expect(result.conflict, isNull);
+    check(result.name).equals('foo');
+    check(result.addedDependency).equals('foo:^1.0.0');
+    check(result.rewrittenFiles).deepEquals(['bin/main.dart']);
+    check(result.conflict).isNull();
 
     await d.dir('app', [
       d.file('bin/main.dart', usesFoo),
@@ -82,12 +83,13 @@ int foo() => bar();
       d.file('vendor.lock', isNot(contains('foo'))),
       d.dir('lib/src/third_party', [d.nothing('foo'), d.nothing('patch')]),
     ]).validate();
-    expect(await project.context.analysisErrors('.'), 0);
-    expect(await project.verify(), isEmpty);
-    expect(
+    await check(
+      project.context.analysisErrors('.'),
+    ).completes((it) => it.equals(0));
+    await check(project.verify()).completes((it) => it.isEmpty());
+    check(
       (await project.run(['remove', 'foo'])).err,
-      contains('foo is not in vendor.yaml.'),
-    );
+    ).contains('foo is not in vendor.yaml.');
   });
 
   test('refuses to lose changes unless forced', () async {
@@ -96,9 +98,9 @@ int foo() => bar();
     project.write('lib/src/third_party/foo/lib/extra.dart', '// extra\n');
 
     final refused = await project.run(['remove', 'foo']);
-    expect(refused.exitCode, isNot(0));
-    expect(refused.err, contains('has changes that are not in a patch'));
-    expect(project.read('vendor.yaml'), config);
+    check(refused.exitCode).not((it) => it.equals(0));
+    check(refused.err).contains('has changes that are not in a patch');
+    check(project.read('vendor.yaml')).equals(config);
     await d
         .file('app/lib/src/third_party/foo/lib/extra.dart', '// extra\n')
         .validate();
@@ -112,9 +114,9 @@ int foo() => bar();
     final pubspec = project.read('pubspec.yaml');
 
     final result = await remove(['my_bar']);
-    expect(result.addedDependency, isNull);
-    expect(result.rewrittenFiles, isEmpty);
-    expect(project.read('pubspec.yaml'), pubspec);
+    check(result.addedDependency).isNull();
+    check(result.rewrittenFiles).isEmpty();
+    check(project.read('pubspec.yaml')).equals(pubspec);
   });
 
   test('keeps a dev dependency on the package as it is', () async {
@@ -124,33 +126,33 @@ int foo() => bar();
     );
     await project.context.pubAdd(['dev:foo:^2.0.0']);
     final pubspec = project.read('pubspec.yaml');
-    expect(pubspec, contains('dev_dependencies:\n  foo: ^2.0.0\n'));
+    check(pubspec).contains('dev_dependencies:\n  foo: ^2.0.0\n');
 
     final result = await remove(['foo']);
-    expect(result.addedDependency, isNull);
-    expect(result.rewrittenFiles, ['bin/main.dart']);
-    expect(project.read('bin/main.dart'), usesFoo);
-    expect(project.read('pubspec.yaml'), pubspec);
+    check(result.addedDependency).isNull();
+    check(result.rewrittenFiles).deepEquals(['bin/main.dart']);
+    check(project.read('bin/main.dart')).equals(usesFoo);
+    check(project.read('pubspec.yaml')).equals(pubspec);
   });
 
   test('un-vendors a dependency of another vendored package', () async {
     await project.runJson(['add', 'bar', '--no-rewrite']);
     await project.runJson(['add', 'foo']);
-    expect(project.read('pubspec.yaml'), isNot(contains('bar')));
+    check(project.read('pubspec.yaml')).not((it) => it.contains('bar'));
 
     final result = await remove(['bar']);
-    expect(result.addedDependency, 'bar:^1.0.0');
-    expect(
-      project.read('vendor.yaml'),
-      allOf(isNot(contains('bar')), contains('  foo:\n')),
-    );
-    expect(
+    check(result.addedDependency).equals('bar:^1.0.0');
+    check(project.read('vendor.yaml'))
+      ..not((it) => it.contains('bar'))
+      ..contains('  foo:\n');
+    check(
       project.read('lib/src/third_party/foo/lib/foo.dart'),
-      contains("import 'package:bar/bar.dart';"),
-    );
-    expect(project.read('pubspec.yaml'), contains('  bar: ^1.0.0\n'));
-    expect(await project.context.analysisErrors('.'), 0);
-    expect(await project.verify(), isEmpty);
+    ).contains("import 'package:bar/bar.dart';");
+    check(project.read('pubspec.yaml')).contains('  bar: ^1.0.0\n');
+    await check(
+      project.context.analysisErrors('.'),
+    ).completes((it) => it.equals(0));
+    await check(project.verify()).completes((it) => it.isEmpty());
   });
 
   test('adds a package from git back as a git dependency', () async {
@@ -162,20 +164,19 @@ int foo() => bar();
     await project.runJson(['add', 'gitpkg', '--git-url', upstream.path]);
 
     final result = await remove(['gitpkg']);
-    expect(
-      result.addedDependency,
+    check(result.addedDependency).equals(
       'gitpkg:${jsonEncode({
         'git': {'url': upstream.path, 'path': '.'},
       })}',
     );
-    expect(project.read('pubspec.yaml'), contains('  gitpkg:\n    git:'));
+    check(project.read('pubspec.yaml')).contains('  gitpkg:\n    git:');
   });
 
   test('prints what it did', () async {
     await project.runJson(['add', 'foo']);
     final result = await project.run(['remove', 'foo']);
-    expect(result.exitCode, 0);
-    expect(result.out, '''
+    check(result.exitCode).equals(0);
+    check(result.out).equals('''
 Removed foo from vendor.yaml
 Added foo:^1.0.0 to pubspec.yaml
 Rewrote imports in bin/main.dart

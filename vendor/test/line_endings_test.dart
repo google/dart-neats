@@ -15,10 +15,13 @@
 import 'dart:convert' show latin1, utf8;
 import 'dart:io' show Directory, File, Link, Platform;
 
+import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/exceptions.dart';
 import 'package:vendor/src/line_endings.dart';
+
+import 'checks_ext.dart';
 
 void main() {
   test('toLf() removes the CRs before a line end', () {
@@ -34,24 +37,24 @@ void main() {
       '': '',
     };
     for (final MapEntry(key: text, value: converted) in texts.entries) {
-      expect(toLf(text), converted);
-      expect(toLf(converted), converted);
+      check(toLf(text)).equals(converted);
+      check(toLf(converted)).equals(converted);
     }
     // Long runs of CR, which a pattern like `\r+\n` is slow for.
     final run = '\r' * 300000;
-    expect(toLf(run), '');
-    expect(toLf('x${run}y\n$run\nz$run'), 'x${run}y\n\nz');
+    check(toLf(run)).equals('');
+    check(toLf('x${run}y\n$run\nz$run')).equals('x${run}y\n\nz');
   });
 
   test('isBinary() looks for a NUL in the first 8000 bytes', () {
     List<int> nulAt(int offset) => [
       for (var i = 0; i < 9000; i++) i == offset ? 0 : 0x61,
     ];
-    expect(isBinary(nulAt(0)), isTrue);
-    expect(isBinary(nulAt(7999)), isTrue);
-    expect(isBinary(nulAt(8000)), isFalse);
-    expect(isBinary(utf8.encode('text\r\n')), isFalse);
-    expect(isBinary([]), isFalse);
+    check(isBinary(nulAt(0))).isTrue();
+    check(isBinary(nulAt(7999))).isTrue();
+    check(isBinary(nulAt(8000))).isFalse();
+    check(isBinary(utf8.encode('text\r\n'))).isFalse();
+    check(isBinary([])).isFalse();
   });
 
   group('readFile()', () {
@@ -61,12 +64,12 @@ void main() {
     }
 
     test('reads text with LF and binary files as they are', () {
-      expect(read(utf8.encode('a\r\nb\r\n')), utf8.encode('a\nb\n'));
-      expect(read(utf8.encode('a\nb\rc')), utf8.encode('a\nb\rc'));
-      expect(read(utf8.encode('a\r\r\nb\r')), utf8.encode('a\nb'));
-      expect(read([0xE9, 13, 10, 0xFF]), [0xE9, 10, 0xFF]);
-      expect(read([0, 13, 10]), [0, 13, 10]);
-      expect(read([]), isEmpty);
+      check(read(utf8.encode('a\r\nb\r\n'))).deepEquals(utf8.encode('a\nb\n'));
+      check(read(utf8.encode('a\nb\rc'))).deepEquals(utf8.encode('a\nb\rc'));
+      check(read(utf8.encode('a\r\r\nb\r'))).deepEquals(utf8.encode('a\nb'));
+      check(read([0xE9, 13, 10, 0xFF])).deepEquals([0xE9, 10, 0xFF]);
+      check(read([0, 13, 10])).deepEquals([0, 13, 10]);
+      check(read([])).isEmpty();
     });
 
     test('refuses a file that is binary without its CRs only', () {
@@ -76,22 +79,15 @@ void main() {
         10,
         for (var i = 0; i < 8100; i++) i == 7998 ? 0 : 0x61,
       ];
-      expect(isBinary(bytes), isFalse);
-      expect(isBinary(latin1.encode(toLf(latin1.decode(bytes)))), isTrue);
-      expect(
-        () => read(bytes),
-        throwsA(
-          isA<VendorFailure>()
-              .having((e) => e.exitCode, 'exitCode', ExitCode.data)
-              .having(
-                (e) => e.message,
-                'message',
-                startsWith('Unable to tell whether the file is a text file: '),
-              ),
-        ),
-      );
+      check(isBinary(bytes)).isFalse();
+      check(isBinary(latin1.encode(toLf(latin1.decode(bytes))))).isTrue();
+      check(() => read(bytes)).throws<VendorFailure>()
+        ..exitCode.equals(ExitCode.data)
+        ..message.startsWith(
+          'Unable to tell whether the file is a text file: ',
+        );
       // One byte later it is text either way.
-      expect(read([0x61, ...bytes]), hasLength(bytes.length));
+      check(read([0x61, ...bytes])).length.equals(bytes.length);
     });
   });
 
@@ -118,7 +114,7 @@ void main() {
       d.nothing('empty'),
     ]).validate();
     if (!Platform.isWindows) {
-      expect(Link(d.path('to/link')).targetSync(), 'a.txt');
+      check(Link(d.path('to/link')).targetSync()).equals('a.txt');
     }
 
     // A file that cannot be read is named by its path in the folder.
@@ -127,60 +123,48 @@ void main() {
       10,
       for (var i = 0; i < 8100; i++) i == 7998 ? 0 : 0x61,
     ]);
-    expect(
-      () => copyFolder(d.path('from'), d.path('again'), 'the folder'),
-      throwsA(
-        isA<VendorFailure>().having(
-          (e) => e.message,
-          'message',
-          startsWith('Unable to tell whether the folder/sub/dir/odd.txt is '),
-        ),
-      ),
-    );
+    check(() => copyFolder(d.path('from'), d.path('again'), 'the folder'))
+        .throws<VendorFailure>()
+        .message
+        .startsWith('Unable to tell whether the folder/sub/dir/odd.txt is ');
     File(d.path('from/sub/dir/odd.txt')).deleteSync();
 
     // A link to a path with a CR is refused.
     if (!Platform.isWindows) {
       Link(d.path('from/sub/bad')).createSync('a.txt\r');
-      expect(
-        () => copyFolder(d.path('from'), d.path('third'), 'the folder'),
-        throwsA(
-          isA<VendorFailure>().having(
-            (e) => e.message,
-            'message',
-            startsWith('the folder/sub/bad is a symbolic link to a path with'),
-          ),
-        ),
-      );
+      check(() => copyFolder(d.path('from'), d.path('third'), 'the folder'))
+          .throws<VendorFailure>()
+          .message
+          .startsWith('the folder/sub/bad is a symbolic link to a path with');
     }
   });
 
   test('withLineEndingsOf() keeps the line endings of a file', () {
     // Only the line endings differ: the file stays as it is.
-    expect(withLineEndingsOf('a\r\nb\r\n', 'a\nb\n'), 'a\r\nb\r\n');
-    expect(withLineEndingsOf('a\r\nb\n', 'a\nb\n'), 'a\r\nb\n');
-    expect(withLineEndingsOf('a\nb\n', 'a\nb\n'), 'a\nb\n');
+    check(withLineEndingsOf('a\r\nb\r\n', 'a\nb\n')).equals('a\r\nb\r\n');
+    check(withLineEndingsOf('a\r\nb\n', 'a\nb\n')).equals('a\r\nb\n');
+    check(withLineEndingsOf('a\nb\n', 'a\nb\n')).equals('a\nb\n');
     // Other text is written with the line endings of the file.
-    expect(withLineEndingsOf('a\r\nb\r\n', 'a\nc\n'), 'a\r\nc\r\n');
-    expect(withLineEndingsOf('a\r\nb\n', 'a\nc\n'), 'a\r\nc\r\n');
-    expect(withLineEndingsOf('a\nb\n', 'a\nc\n'), 'a\nc\n');
-    expect(withLineEndingsOf('a\rb', 'a\nc\n'), 'a\nc\n');
-    expect(withLineEndingsOf('', 'a\nc\n'), 'a\nc\n');
+    check(withLineEndingsOf('a\r\nb\r\n', 'a\nc\n')).equals('a\r\nc\r\n');
+    check(withLineEndingsOf('a\r\nb\n', 'a\nc\n')).equals('a\r\nc\r\n');
+    check(withLineEndingsOf('a\nb\n', 'a\nc\n')).equals('a\nc\n');
+    check(withLineEndingsOf('a\rb', 'a\nc\n')).equals('a\nc\n');
+    check(withLineEndingsOf('', 'a\nc\n')).equals('a\nc\n');
   });
 
   test('writeTextFile() keeps the line endings of a file', () {
     final file = File(d.path('new/file.txt'));
     writeTextFile(file, utf8.encode('a\nb\n'));
-    expect(file.readAsStringSync(), 'a\nb\n');
+    check(file.readAsStringSync()).equals('a\nb\n');
 
     file.writeAsStringSync('a\r\nb\r\n');
     final modified = file.lastModifiedSync();
     writeTextFile(file, utf8.encode('a\nb\n'));
-    expect(file.readAsStringSync(), 'a\r\nb\r\n');
-    expect(file.lastModifiedSync(), modified);
+    check(file.readAsStringSync()).equals('a\r\nb\r\n');
+    check(file.lastModifiedSync()).equals(modified);
 
     writeTextFile(file, utf8.encode('a\ncafé\n'));
-    expect(file.readAsStringSync(), 'a\r\ncafé\r\n');
+    check(file.readAsStringSync()).equals('a\r\ncafé\r\n');
   });
 
   test(
@@ -217,7 +201,7 @@ void main() {
         d.file('added.txt', 'a\n'),
         d.dir('sub', [d.file('changed.txt', 'b\r\n')]),
       ]).validate();
-      expect(Directory(d.path('old/folder.txt')).existsSync(), isTrue);
+      check(Directory(d.path('old/folder.txt')).existsSync()).isTrue();
     },
   );
 }

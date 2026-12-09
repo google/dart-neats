@@ -15,12 +15,14 @@
 import 'dart:convert' show latin1;
 import 'dart:io' show Directory, File, Platform, Process;
 
+import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/git.dart';
 import 'package:vendor/src/patch_file.dart';
 import 'package:vendor/src/result.dart';
 
+import '../checks_ext.dart';
 import '../test_project.dart';
 
 /// The library of package `foo`, with [one] and [four] as the bodies of two
@@ -112,35 +114,28 @@ vendored_dependencies:
               'Makes one() return 11.\n\nSee https://example.com/issue/1\n',
             ])
             as PatchResult;
-    expect(result.name, 'foo');
-    expect(result.applied, ['change-one']);
-    expect(result.conflict, isNull);
+    check(result.name).equals('foo');
+    check(result.applied).deepEquals(['change-one']);
+    check(result.conflict).isNull();
 
     final patch = project.read(
       'lib/src/third_party/patch/foo-change-one.patch',
     );
-    expect(
-      patch,
-      startsWith(
-        'Makes one() return 11.\n\nSee https://example.com/issue/1\n\n'
-        'diff --git a/lib/added.dart b/lib/added.dart\n'
-        'new file mode 100644\n',
-      ),
+    check(patch).startsWith(
+      'Makes one() return 11.\n\nSee https://example.com/issue/1\n\n'
+      'diff --git a/lib/added.dart b/lib/added.dart\n'
+      'new file mode 100644\n',
     );
-    expect(
-      patch,
-      allOf(
-        contains('+// added\n'),
-        contains('diff --git a/lib/foo.dart b/lib/foo.dart\n'),
-        contains('--- a/lib/foo.dart\n+++ b/lib/foo.dart\n'),
-        contains(
-          '@@ -1,5 +1,5 @@\n /// One.\n-int one() => 1;\n+int one() => 11;\n',
-        ),
-      ),
-    );
+    check(patch)
+      ..contains('+// added\n')
+      ..contains('diff --git a/lib/foo.dart b/lib/foo.dart\n')
+      ..contains('--- a/lib/foo.dart\n+++ b/lib/foo.dart\n')
+      ..contains(
+        '@@ -1,5 +1,5 @@\n /// One.\n-int one() => 1;\n+int one() => 11;\n',
+      );
 
     // vendor.yaml is edited in place.
-    expect(project.read('vendor.yaml'), '''
+    check(project.read('vendor.yaml')).equals('''
 # Vendored packages.
 vendored_dependencies:
   foo:
@@ -149,18 +144,17 @@ vendored_dependencies:
       - change-one
     version: 1.0.0 # pinned
 ''');
-    expect(
+    check(
       project.read('vendor.lock'),
-      contains('    patches:\n      - change-one\n'),
-    );
+    ).contains('    patches:\n      - change-one\n');
     // The files in the folder are what they were.
-    expect(project.read(fooPath), fooLibrary(one: '11'));
+    check(project.read(fooPath)).equals(fooLibrary(one: '11'));
 
-    expect((await sync()).packages.single, isA<PackageUnchanged>());
-    expect(await verifyProblems(), isEmpty);
+    check((await sync()).packages.single).isA<PackageUnchanged>();
+    await check(verifyProblems()).completes((it) => it.isEmpty());
     final status = await packageStatus();
-    expect(status.patches.single.state, PatchState.applied);
-    expect(status.editedFiles, isEmpty);
+    check(status.patches.single.state).equals(PatchState.applied);
+    check(status.editedFiles).isEmpty();
   });
 
   test('a patch from a git that compresses differently is kept', () async {
@@ -184,20 +178,20 @@ vendored_dependencies:
           'refs/vendor/applied~1',
           'refs/vendor/applied',
         ], workingDirectory: d.path('app/.dart_tool/vendor/cache/foo'));
-    expect(other, isNot(written));
-    expect(withoutBinaryContents(other), withoutBinaryContents(written));
+    check(other).not((it) => it.equals(written));
+    check(withoutBinaryContents(other)).equals(withoutBinaryContents(written));
     project.write(path, other);
 
-    expect(await verifyProblems(), isEmpty);
-    expect((await sync()).packages.single, isA<PackageUnchanged>());
+    await check(verifyProblems()).completes((it) => it.isEmpty());
+    check((await sync()).packages.single).isA<PackageUnchanged>();
     await patch(['pop', 'foo']);
     await patch(['push', 'foo']);
-    expect(project.read(path), other);
+    check(project.read(path)).equals(other);
 
     Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-    expect(await verifyProblems(), isEmpty);
-    expect((await sync()).packages.single, isA<PackageUnchanged>());
-    expect(project.read(path), other);
+    await check(verifyProblems()).completes((it) => it.isEmpty());
+    check((await sync()).packages.single).isA<PackageUnchanged>();
+    check(project.read(path)).equals(other);
 
     // Contents that do not give the file are not the patch.
     project.write(
@@ -207,10 +201,9 @@ vendored_dependencies:
         (match) => '${match[1]}${match[2] == '0' ? '1' : '0'}',
       ),
     );
-    expect(
+    check(
       (await verifyProblems()).single.message,
-      'Patch add-data of foo does not apply.',
-    );
+    ).equals('Patch add-data of foo does not apply.');
   });
 
   test('patches hold text with LF, and bytes that are not UTF-8', () async {
@@ -240,22 +233,20 @@ vendored_dependencies:
       );
     }
     await patch(['new', 'data', 'upper']);
-    expect(
-      File(
-        d.path('app/lib/src/third_party/patch/data-upper.patch'),
-      ).readAsStringSync(encoding: latin1),
-      allOf(
-        contains('\n-one\n+ONE\n two\rthree\n four\n'),
-        endsWith('\n-one\n+ONE\n caf\u00E9\n'),
-        isNot(contains('\r\n')),
-      ),
-    );
-    expect(await verifyProblems(), isEmpty);
-    expect((await sync()).packages.single, isA<PackageUnchanged>());
+    check(
+        File(
+          d.path('app/lib/src/third_party/patch/data-upper.patch'),
+        ).readAsStringSync(encoding: latin1),
+      )
+      ..contains('\n-one\n+ONE\n two\rthree\n four\n')
+      ..endsWith('\n-one\n+ONE\n caf\u00E9\n')
+      ..not((it) => it.contains('\r\n'));
+    await check(verifyProblems()).completes((it) => it.isEmpty());
+    check((await sync()).packages.single).isA<PackageUnchanged>();
 
     Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-    expect(await verifyProblems(), isEmpty);
-    expect((await sync()).packages.single, isA<PackageUnchanged>());
+    await check(verifyProblems()).completes((it) => it.isEmpty());
+    check((await sync()).packages.single).isA<PackageUnchanged>();
   });
 
   test('patches of a checkout with CR LF line endings', () async {
@@ -267,8 +258,8 @@ vendored_dependencies:
     for (final path in [fooPath, first, 'vendor.lock']) {
       project.write(path, project.read(path).replaceAll('\n', '\r\n'));
     }
-    expect(await verifyProblems(), isEmpty);
-    expect((await packageStatus()).editedFiles, isEmpty);
+    await check(verifyProblems()).completes((it) => it.isEmpty());
+    check((await packageStatus()).editedFiles).isEmpty();
 
     // A new patch file has LF, its lines are those of the file with LF.
     project.write(
@@ -276,11 +267,10 @@ vendored_dependencies:
       fooLibrary(one: '11', four: '44').replaceAll('\n', '\r\n'),
     );
     await patch(['new', 'foo', 'change-four']);
-    expect(
+    check(
       project.read(second),
-      allOf(contains('\n-int four() => 4;\n+int four() => 44;\n')),
-    );
-    expect(project.read(second), isNot(contains('\r')));
+    ).contains('\n-int four() => 4;\n+int four() => 44;\n');
+    check(project.read(second)).not((it) => it.contains('\r'));
 
     // Files that are written again keep CR LF.
     project.write(
@@ -289,26 +279,23 @@ vendored_dependencies:
     );
     project.write(second, project.read(second).replaceAll('\n', '\r\n'));
     await patch(['fixup', 'foo']);
-    expect(
+    check(
       project.read(second),
-      contains('\r\n-int four() => 4;\r\n+int four() => 444;\r\n'),
-    );
+    ).contains('\r\n-int four() => 4;\r\n+int four() => 444;\r\n');
     await patch(['pop', 'foo']);
-    expect(
+    check(
       project.read(fooPath),
-      fooLibrary(one: '11').replaceAll('\n', '\r\n'),
-    );
+    ).equals(fooLibrary(one: '11').replaceAll('\n', '\r\n'));
     await patch(['push', 'foo']);
-    expect(
+    check(
       project.read(fooPath),
-      fooLibrary(one: '11', four: '444').replaceAll('\n', '\r\n'),
-    );
-    expect(project.read(first), startsWith('Makes one() return 11.\r\n\r\n'));
-    expect(project.read('vendor.lock'), contains('\r\n'));
+    ).equals(fooLibrary(one: '11', four: '444').replaceAll('\n', '\r\n'));
+    check(project.read(first)).startsWith('Makes one() return 11.\r\n\r\n');
+    check(project.read('vendor.lock')).contains('\r\n');
 
     Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-    expect(await verifyProblems(), isEmpty);
-    expect((await sync()).packages.single, isA<PackageUnchanged>());
+    await check(verifyProblems()).completes((it) => it.isEmpty());
+    check((await sync()).packages.single).isA<PackageUnchanged>();
   });
 
   test('patches of files with CRs before a line end', () async {
@@ -352,40 +339,36 @@ vendored_dependencies:
     await patch(['new', 'cr', 'edit']);
     final file = project.read(path);
     const noNewline = r'\ No newline at end of file';
-    expect(
-      file,
-      allOf(
-        contains('\n one\n-two\n+TWO\n three\n'),
-        contains('\n-last\n$noNewline\n+LAST\n$noNewline\n'),
-        contains('\n-one\rtwo\rthree\n$noNewline\n+one\rTWO\rthree\n'),
-        contains('\n+text\n$noNewline\n'),
-        isNot(contains('\r\n')),
-      ),
-    );
-    expect(await verifyProblems(), isEmpty);
-    expect((await sync()).packages.single, isA<PackageUnchanged>());
+    check(file)
+      ..contains('\n one\n-two\n+TWO\n three\n')
+      ..contains('\n-last\n$noNewline\n+LAST\n$noNewline\n')
+      ..contains('\n-one\rtwo\rthree\n$noNewline\n+one\rTWO\rthree\n')
+      ..contains('\n+text\n$noNewline\n')
+      ..not((it) => it.contains('\r\n'));
+    await check(verifyProblems()).completes((it) => it.isEmpty());
+    check((await sync()).packages.single).isA<PackageUnchanged>();
 
     // A fresh checkout, without the folder: the files have no such CRs.
     Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
     Directory(d.path('app/lib/src/third_party/cr')).deleteSync(recursive: true);
     await sync();
-    expect(project.read('$folder/runs.txt'), 'one\nTWO\nthree\n');
-    expect(project.read('$folder/tail.txt'), 'one\ntwo\nLAST');
-    expect(project.read('$folder/mac.txt'), 'one\rTWO\rthree');
-    expect(project.read('$folder/only.txt'), 'text');
-    expect(project.read(path), file);
-    expect(await verifyProblems(), isEmpty);
+    check(project.read('$folder/runs.txt')).equals('one\nTWO\nthree\n');
+    check(project.read('$folder/tail.txt')).equals('one\ntwo\nLAST');
+    check(project.read('$folder/mac.txt')).equals('one\rTWO\rthree');
+    check(project.read('$folder/only.txt')).equals('text');
+    check(project.read(path)).equals(file);
+    await check(verifyProblems()).completes((it) => it.isEmpty());
 
     // A fresh checkout with the folder as it was edited.
     edit();
     Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-    expect(await verifyProblems(), isEmpty);
-    expect((await sync()).packages.single, isA<PackageUnchanged>());
+    await check(verifyProblems()).completes((it) => it.isEmpty());
+    check((await sync()).packages.single).isA<PackageUnchanged>();
     Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
     await project.runJson(['sync', '--force']);
-    expect(await verifyProblems(), isEmpty);
-    expect(project.read(path), file);
-    expect(project.read('$folder/tail.txt'), 'one\ntwo\nLAST\r');
+    await check(verifyProblems()).completes((it) => it.isEmpty());
+    check(project.read(path)).equals(file);
+    check(project.read('$folder/tail.txt')).equals('one\ntwo\nLAST\r');
   });
 
   test('a patch that adds an executable file', () async {
@@ -410,70 +393,61 @@ vendored_dependencies:
 ''');
 
     await sync();
-    expect(project.read(script), 'echo hi\n');
+    check(project.read(script)).equals('echo hi\n');
     // File modes are ignored: the patch file has none.
-    expect(
-      project.read(path),
-      allOf(contains('new file mode 100644\n'), isNot(contains('100755'))),
-    );
+    check(project.read(path))
+      ..contains('new file mode 100644\n')
+      ..not((it) => it.contains('100755'));
     if (!Platform.isWindows) {
       // No execute bit.
-      expect(File(d.path('app/$script')).statSync().mode & 0x49, 0);
+      check(File(d.path('app/$script')).statSync().mode & 0x49).equals(0);
     }
-    expect(await verifyProblems(), isEmpty);
-    expect((await sync()).packages.single, isA<PackageUnchanged>());
+    await check(verifyProblems()).completes((it) => it.isEmpty());
+    check((await sync()).packages.single).isA<PackageUnchanged>();
 
     // A file that is made executable is the same file.
     if (!Platform.isWindows) {
       Process.runSync('chmod', ['+x', d.path('app/$script')]);
     }
     Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-    expect(await verifyProblems(), isEmpty);
+    await check(verifyProblems()).completes((it) => it.isEmpty());
     await project.runJson(['sync', '--force']);
-    expect(await verifyProblems(), isEmpty);
+    await check(verifyProblems()).completes((it) => it.isEmpty());
   });
 
   test('patch new puts the patch after the applied ones', () async {
     project.write(fooPath, fooLibrary(one: '11'));
     await patch(['new', 'foo', 'first']);
     project.write(fooPath, fooLibrary(one: '11', four: '44'));
-    expect((await patch(['new', 'foo', 'second'])).applied, [
-      'first',
-      'second',
-    ]);
+    check(
+      (await patch(['new', 'foo', 'second'])).applied,
+    ).deepEquals(['first', 'second']);
 
     await patch(['pop', 'foo']);
     project.write('lib/src/third_party/foo/lib/extra.dart', '// extra\n');
-    expect((await patch(['new', 'foo', 'between'])).applied, [
-      'first',
-      'between',
-    ]);
-    expect(
-      project.read('vendor.yaml'),
-      contains(
-        '    patches:\n      - first\n      - between\n      - second\n',
-      ),
+    check(
+      (await patch(['new', 'foo', 'between'])).applied,
+    ).deepEquals(['first', 'between']);
+    check(project.read('vendor.yaml')).contains(
+      '    patches:\n      - first\n      - between\n      - second\n',
     );
     // A patch without description is the output of git diff.
-    expect(
+    check(
       project.read('lib/src/third_party/patch/foo-between.patch'),
-      startsWith('diff --git a/lib/extra.dart b/lib/extra.dart\n'),
-    );
+    ).startsWith('diff --git a/lib/extra.dart b/lib/extra.dart\n');
 
-    expect((await patch(['push', 'foo'])).applied, [
-      'first',
-      'between',
-      'second',
-    ]);
-    expect(project.read(fooPath), fooLibrary(one: '11', four: '44'));
-    expect(await verifyProblems(), isEmpty);
+    check(
+      (await patch(['push', 'foo'])).applied,
+    ).deepEquals(['first', 'between', 'second']);
+    check(project.read(fooPath)).equals(fooLibrary(one: '11', four: '44'));
+    await check(verifyProblems()).completes((it) => it.isEmpty());
   });
 
   test('patch new fails when there is nothing to capture', () async {
     Future<void> expectFailure(List<String> arguments, String message) async {
       final result = await project.run(['patch', 'new', ...arguments]);
-      expect(result.exitCode, isNot(0), reason: '$arguments');
-      expect(result.err, contains(message));
+      check(because: '$arguments', result.exitCode).not((it) => it.equals(0));
+      check(result.err).contains(message);
     }
 
     await expectFailure(['foo', 'slug'], 'has no changes to capture');
@@ -499,7 +473,7 @@ vendored_dependencies:
     // A patch file that vendor.yaml does not list is not overwritten.
     project.write('lib/src/third_party/patch/foo-unlisted.patch', '');
     await expectFailure(['foo', 'unlisted'], 'has a patch named unlisted');
-    expect((await packageStatus()).unlistedPatches, ['unlisted']);
+    check((await packageStatus()).unlistedPatches).deepEquals(['unlisted']);
   });
 
   test('patch commands need the entry in vendor.yaml to be applied', () async {
@@ -519,35 +493,31 @@ vendored_dependencies:
       ['push', 'foo'],
     ]) {
       final result = await project.run(['patch', ...arguments]);
-      expect(result.exitCode, isNot(0));
-      expect(result.err, contains('run `dart run vendor sync` first'));
+      check(result.exitCode).not((it) => it.equals(0));
+      check(result.err).contains('run `dart run vendor sync` first');
     }
   });
 
   test('patch fixup folds changes into the last applied patch', () async {
     var result = await project.run(['patch', 'fixup', 'foo']);
-    expect(result.exitCode, isNot(0));
-    expect(result.err, contains('No patch of foo is applied.'));
+    check(result.exitCode).not((it) => it.equals(0));
+    check(result.err).contains('No patch of foo is applied.');
 
     project.write(fooPath, fooLibrary(one: '11'));
     await patch(['new', 'foo', 'change', '-m', 'Changes numbers.']);
     result = await project.run(['patch', 'fixup', 'foo']);
-    expect(result.exitCode, isNot(0));
-    expect(result.err, contains('has no changes to capture'));
+    check(result.exitCode).not((it) => it.equals(0));
+    check(result.err).contains('has no changes to capture');
 
     project.write(fooPath, fooLibrary(one: '11', four: '44'));
-    expect((await patch(['fixup', 'foo'])).applied, ['change']);
+    check((await patch(['fixup', 'foo'])).applied).deepEquals(['change']);
     final file = project.read('lib/src/third_party/patch/foo-change.patch');
-    expect(
-      file,
-      allOf(
-        startsWith('Changes numbers.\n\ndiff --git '),
-        contains('+int one() => 11;\n'),
-        contains('+int four() => 44;\n'),
-      ),
-    );
-    expect(await verifyProblems(), isEmpty);
-    expect((await sync()).packages.single, isA<PackageUnchanged>());
+    check(file)
+      ..startsWith('Changes numbers.\n\ndiff --git ')
+      ..contains('+int one() => 11;\n')
+      ..contains('+int four() => 44;\n');
+    await check(verifyProblems()).completes((it) => it.isEmpty());
+    check((await sync()).packages.single).isA<PackageUnchanged>();
   });
 
   test('patch pop and push move through the stack', () async {
@@ -558,41 +528,44 @@ vendored_dependencies:
     final lock = project.read('vendor.lock');
     final second = project.read('lib/src/third_party/patch/foo-second.patch');
 
-    expect((await patch(['pop', 'foo'])).applied, ['first']);
-    expect(project.read(fooPath), fooLibrary(one: '11'));
-    expect(
+    check((await patch(['pop', 'foo'])).applied).deepEquals(['first']);
+    check(project.read(fooPath)).equals(fooLibrary(one: '11'));
+    check(
       project.read('vendor.lock'),
-      contains('    patches:\n      - first\n'),
-    );
-    expect(project.read('vendor.lock'), isNot(contains('second')));
+    ).contains('    patches:\n      - first\n');
+    check(project.read('vendor.lock')).not((it) => it.contains('second'));
     // The patch stays in vendor.yaml and keeps its file.
-    expect(project.read('vendor.yaml'), contains('      - second\n'));
-    expect(project.read('lib/src/third_party/patch/foo-second.patch'), second);
-    expect((await verifyProblems()).map((p) => p.message), [
-      'For foo, patch second is not applied.',
-    ]);
+    check(project.read('vendor.yaml')).contains('      - second\n');
+    check(
+      project.read('lib/src/third_party/patch/foo-second.patch'),
+    ).equals(second);
+    check(
+      (await verifyProblems()).map((p) => p.message),
+    ).deepEquals(['For foo, patch second is not applied.']);
     final status = await packageStatus();
-    expect(status.state, PackageState.outOfDate);
-    expect(status.patches.map((p) => (p.slug, p.state)), [
+    check(status.state).equals(PackageState.outOfDate);
+    check(status.patches.map((p) => (p.slug, p.state))).deepEquals([
       ('first', PatchState.applied),
       ('second', PatchState.unapplied),
     ]);
 
-    expect((await patch(['pop', 'foo'])).applied, isEmpty);
-    expect(project.read(fooPath), fooLibrary());
-    expect(project.read('vendor.lock'), contains('    patches: []\n'));
+    check((await patch(['pop', 'foo'])).applied).isEmpty();
+    check(project.read(fooPath)).equals(fooLibrary());
+    check(project.read('vendor.lock')).contains('    patches: []\n');
     final result = await project.run(['patch', 'pop', 'foo']);
-    expect(result.exitCode, isNot(0));
-    expect(result.err, contains('No patch of foo is applied.'));
+    check(result.exitCode).not((it) => it.equals(0));
+    check(result.err).contains('No patch of foo is applied.');
 
-    expect((await patch(['push', 'foo'])).applied, ['first']);
-    expect((await patch(['push', 'foo'])).applied, ['first', 'second']);
-    expect(project.read(fooPath), fooLibrary(one: '11', four: '44'));
-    expect(project.read('vendor.lock'), lock);
-    expect(await verifyProblems(), isEmpty);
+    check((await patch(['push', 'foo'])).applied).deepEquals(['first']);
+    check(
+      (await patch(['push', 'foo'])).applied,
+    ).deepEquals(['first', 'second']);
+    check(project.read(fooPath)).equals(fooLibrary(one: '11', four: '44'));
+    check(project.read('vendor.lock')).equals(lock);
+    await check(verifyProblems()).completes((it) => it.isEmpty());
     final done = await project.run(['patch', 'push', 'foo']);
-    expect(done.exitCode, isNot(0));
-    expect(done.err, contains('All patches of foo are applied.'));
+    check(done.exitCode).not((it) => it.equals(0));
+    check(done.err).contains('All patches of foo are applied.');
   });
 
   test('sync applies patches that are not applied', () async {
@@ -600,9 +573,9 @@ vendored_dependencies:
     await patch(['new', 'foo', 'first']);
     await patch(['pop', 'foo']);
 
-    expect((await sync()).packages.single, isA<PackageUpdated>());
-    expect(project.read(fooPath), fooLibrary(one: '11'));
-    expect(await verifyProblems(), isEmpty);
+    check((await sync()).packages.single).isA<PackageUpdated>();
+    check(project.read(fooPath)).equals(fooLibrary(one: '11'));
+    await check(verifyProblems()).completes((it) => it.isEmpty());
   });
 
   test('pop and push refuse to lose changes', () async {
@@ -615,17 +588,13 @@ vendored_dependencies:
 
     for (final command in ['pop', 'push']) {
       final result = await project.run(['patch', command, 'foo']);
-      expect(result.exitCode, isNot(0));
-      expect(
-        result.err,
-        allOf(
-          contains('has changes that are not in a patch'),
-          contains('modified lib/foo.dart'),
-          contains('patch fixup foo'),
-        ),
-      );
+      check(result.exitCode).not((it) => it.equals(0));
+      check(result.err)
+        ..contains('has changes that are not in a patch')
+        ..contains('modified lib/foo.dart')
+        ..contains('patch fixup foo');
     }
-    expect(project.read(fooPath), fooLibrary(one: '11', four: '44'));
+    check(project.read(fooPath)).equals(fooLibrary(one: '11', four: '44'));
   });
 
   test('a patch in the middle of the stack can be changed', () async {
@@ -637,18 +606,19 @@ vendored_dependencies:
     await patch(['pop', 'foo']);
     project.write(fooPath, fooLibrary(one: '111'));
     await patch(['fixup', 'foo']);
-    expect((await patch(['push', 'foo'])).applied, ['first', 'second']);
+    check(
+      (await patch(['push', 'foo'])).applied,
+    ).deepEquals(['first', 'second']);
 
-    expect(project.read(fooPath), fooLibrary(one: '111', four: '44'));
-    expect(
+    check(project.read(fooPath)).equals(fooLibrary(one: '111', four: '44'));
+    check(
       project.read('lib/src/third_party/patch/foo-first.patch'),
-      contains('+int one() => 111;\n'),
-    );
-    expect(await verifyProblems(), isEmpty);
+    ).contains('+int one() => 111;\n');
+    await check(verifyProblems()).completes((it) => it.isEmpty());
     // The patches apply exactly, with or without scratch repository.
     Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-    expect(await verifyProblems(), isEmpty);
-    expect((await sync()).packages.single, isA<PackageUnchanged>());
+    await check(verifyProblems()).completes((it) => it.isEmpty());
+    check((await sync()).packages.single).isA<PackageUnchanged>();
   });
 
   group('conflict in patch push', () {
@@ -669,36 +639,24 @@ vendored_dependencies:
 
     test('stops with conflict markers', () async {
       final result = await patch(['push', 'foo'], exitCode: 1);
-      expect(result.applied, ['first']);
-      expect(result.conflict!.name, 'foo');
-      expect(result.conflict!.patch, 'second');
-      expect(result.conflict!.files, ['lib/foo.dart']);
-      expect(
-        project.read(fooPath),
-        allOf(
-          contains('<<<<<<< HEAD\nint one() => 12;\n=======\n'),
-          contains('int one() => 11 + 1;\n>>>>>>> '),
-          contains('(second)\n'),
-        ),
-      );
-      expect(
-        project.read('vendor.lock'),
-        contains('patches:\n      - first\n'),
-      );
+      check(result.applied).deepEquals(['first']);
+      check(result.conflict!.name).equals('foo');
+      check(result.conflict!.patch).equals('second');
+      check(result.conflict!.files).deepEquals(['lib/foo.dart']);
+      check(project.read(fooPath))
+        ..contains('<<<<<<< HEAD\nint one() => 12;\n=======\n')
+        ..contains('int one() => 11 + 1;\n>>>>>>> ')
+        ..contains('(second)\n');
+      check(project.read('vendor.lock')).contains('patches:\n      - first\n');
 
       final text = await project.run(['status']);
-      expect(
-        text.out,
-        allOf(
-          contains('Patch second of foo has conflicts in:'),
-          contains('  lib/src/third_party/foo/lib/foo.dart'),
-          contains('dart run vendor continue'),
-        ),
-      );
+      check(text.out)
+        ..contains('Patch second of foo has conflicts in:')
+        ..contains('  lib/src/third_party/foo/lib/foo.dart')
+        ..contains('dart run vendor continue');
       final status = await project.runJson(['status']) as StatusResult;
-      expect(status.conflict!.patch, 'second');
-      expect(
-        (await verifyProblems()).first.message,
+      check(status.conflict!.patch).equals('second');
+      check((await verifyProblems()).first.message).equals(
         'The command "push" stopped on a conflict in lib/src/third_party/foo.',
       );
 
@@ -710,8 +668,11 @@ vendored_dependencies:
         ['patch', 'new', 'foo', 'x'],
       ]) {
         final refused = await project.run(arguments);
-        expect(refused.exitCode, isNot(0), reason: '$arguments');
-        expect(refused.err, contains('stopped on a conflict'));
+        check(
+          because: '$arguments',
+          refused.exitCode,
+        ).not((it) => it.equals(0));
+        check(refused.err).contains('stopped on a conflict');
       }
     });
 
@@ -724,21 +685,20 @@ vendored_dependencies:
       Future<String> list() async =>
           (await project.run(['patch', 'list', 'foo'])).out;
 
-      expect(
-        await list(),
-        '+ first   Changes one().\n'
-        '- second\n'
-        '- third\n'
-        '(+ applied, - not applied, * has conflicts)\n',
+      await check(list()).completes(
+        (it) => it.equals(
+          '+ first   Changes one().\n'
+          '- second\n'
+          '- third\n'
+          '(+ applied, - not applied, * has conflicts)\n',
+        ),
       );
       await patch(['push', 'foo'], exitCode: 1);
-      expect(
-        await list(),
-        startsWith('+ first   Changes one().\n* second\n- third\n'),
+      await check(list()).completes(
+        (it) => it.startsWith('+ first   Changes one().\n* second\n- third\n'),
       );
-      expect(
-        (await project.run(['status'])).out,
-        contains(
+      await check(project.run(['status'])).completes(
+        (it) => it.out.contains(
           '  + first   Changes one().\n'
           '  * second\n'
           '  - third\n'
@@ -747,7 +707,9 @@ vendored_dependencies:
       );
       final result =
           await project.runJson(['patch', 'list', 'foo']) as PatchListResult;
-      expect(result.patches.map((p) => (p.slug, p.state, p.summary)), [
+      check(
+        result.patches.map((p) => (p.slug, p.state, p.summary)),
+      ).deepEquals([
         ('first', PatchState.applied, 'Changes one().'),
         ('second', PatchState.conflict, ''),
         ('third', PatchState.unapplied, ''),
@@ -757,11 +719,10 @@ vendored_dependencies:
     test('continue refuses files with conflict markers', () async {
       await patch(['push', 'foo'], exitCode: 1);
       final result = await project.run(['continue']);
-      expect(result.exitCode, isNot(0));
-      expect(
+      check(result.exitCode).not((it) => it.equals(0));
+      check(
         result.err,
-        contains('lib/src/third_party/foo/lib/foo.dart still has conflict'),
-      );
+      ).contains('lib/src/third_party/foo/lib/foo.dart still has conflict');
     });
 
     test('continue takes the folder as the resolution', () async {
@@ -769,42 +730,42 @@ vendored_dependencies:
       project.write(fooPath, fooLibrary(one: '12 + 1'));
 
       final result = await project.runJson(['continue']) as PatchResult;
-      expect(result.applied, ['first', 'second']);
-      expect(result.conflict, isNull);
-      expect(
+      check(result.applied).deepEquals(['first', 'second']);
+      check(result.conflict).isNull();
+      check(
         project.read('lib/src/third_party/patch/foo-second.patch'),
-        contains('-int one() => 12;\n+int one() => 12 + 1;\n'),
-      );
+      ).contains('-int one() => 12;\n+int one() => 12 + 1;\n');
       await d.nothing('app/.dart_tool/vendor/operation.json').validate();
 
-      expect((await patch(['push', 'foo'])).applied, [
-        'first',
-        'second',
-        'third',
-      ]);
-      expect(project.read(fooPath), fooLibrary(one: '12 + 1', four: '44'));
-      expect(await verifyProblems(), isEmpty);
+      check(
+        (await patch(['push', 'foo'])).applied,
+      ).deepEquals(['first', 'second', 'third']);
+      check(
+        project.read(fooPath),
+      ).equals(fooLibrary(one: '12 + 1', four: '44'));
+      await check(verifyProblems()).completes((it) => it.isEmpty());
     });
 
     test('abort restores the folder', () async {
       await patch(['push', 'foo'], exitCode: 1);
       final result = await project.runJson(['abort']) as AbortResult;
-      expect(result.name, 'foo');
-      expect(project.read(fooPath), fooLibrary(one: '12'));
-      expect((await packageStatus()).patches.map((p) => (p.slug, p.state)), [
+      check(result.name).equals('foo');
+      check(project.read(fooPath)).equals(fooLibrary(one: '12'));
+      check(
+        (await packageStatus()).patches.map((p) => (p.slug, p.state)),
+      ).deepEquals([
         ('first', PatchState.applied),
         ('second', PatchState.unapplied),
         ('third', PatchState.unapplied),
       ]);
-      expect(
+      check(
         (await project.runJson(['status']) as StatusResult).conflict,
-        isNull,
-      );
+      ).isNull();
 
       for (final command in ['continue', 'abort']) {
         final none = await project.run([command]);
-        expect(none.exitCode, isNot(0));
-        expect(none.err, contains('No command is waiting'));
+        check(none.exitCode).not((it) => it.equals(0));
+        check(none.err).contains('No command is waiting');
       }
     });
   });
@@ -843,9 +804,8 @@ $more''');
         );
         setVersion('1.1.0');
 
-        expect((await sync()).packages.single, isA<PackageUpdated>());
-        expect(
-          project.read(fooPath),
+        check((await sync()).packages.single).isA<PackageUpdated>();
+        check(project.read(fooPath)).equals(
           fooLibrary(
             one: '11',
             four: '2 + 2',
@@ -855,14 +815,14 @@ $more''');
         await d
             .file('app/lib/src/third_party/foo/lib/extra.dart', '// extra\n')
             .validate();
-        expect(project.read('vendor.lock'), contains('version: 1.1.0'));
+        check(project.read('vendor.lock')).contains('version: 1.1.0');
         // The patch file is rewritten for the new version.
         final after = project.read(
           'lib/src/third_party/patch/foo-change-one.patch',
         );
-        expect(after, isNot(before));
-        expect(after, startsWith('Changes one().\n\ndiff --git '));
-        expect(await verifyProblems(), isEmpty);
+        check(after).not((it) => it.equals(before));
+        check(after).startsWith('Changes one().\n\ndiff --git ');
+        await check(verifyProblems()).completes((it) => it.isEmpty());
       });
     }
 
@@ -875,51 +835,39 @@ $more''');
 
       final stopped =
           await project.runJson(['sync'], exitCode: 1) as SyncResult;
-      expect(stopped.packages, isEmpty);
-      expect(stopped.conflict!.name, 'foo');
-      expect(stopped.conflict!.patch, 'change-one');
-      expect(stopped.conflict!.files, ['lib/foo.dart']);
-      expect(
-        project.read(fooPath),
-        contains(
-          '<<<<<<< HEAD\nint one() => 0 + 1;\n=======\nint one() => 11;\n',
-        ),
+      check(stopped.packages).isEmpty();
+      check(stopped.conflict!.name).equals('foo');
+      check(stopped.conflict!.patch).equals('change-one');
+      check(stopped.conflict!.files).deepEquals(['lib/foo.dart']);
+      check(project.read(fooPath)).contains(
+        '<<<<<<< HEAD\nint one() => 0 + 1;\n=======\nint one() => 11;\n',
       );
       // Nothing else has happened yet.
-      expect(project.read('vendor.lock'), contains('version: 1.0.0'));
+      check(project.read('vendor.lock')).contains('version: 1.0.0');
       await d.nothing('app/lib/src/third_party/bar').validate();
-      expect(project.read('lib/myapp.dart'), contains('package:foo/foo.dart'));
+      check(project.read('lib/myapp.dart')).contains('package:foo/foo.dart');
       final text = await project.run(['sync']);
-      expect(text.exitCode, isNot(0));
+      check(text.exitCode).not((it) => it.equals(0));
 
       project.write(fooPath, fooLibrary(one: '0 + 11'));
       final result = await project.runJson(['continue']) as SyncResult;
-      expect(result.conflict, isNull);
-      expect(result.packages.map((p) => (p.name, p.runtimeType)), [
-        ('foo', PackageUpdated),
-        ('bar', PackageAdded),
-      ]);
-      expect(result.rewrittenFiles, ['lib/myapp.dart']);
+      check(result.conflict).isNull();
+      check(
+        result.packages.map((p) => (p.name, p.runtimeType)),
+      ).deepEquals([('foo', PackageUpdated), ('bar', PackageAdded)]);
+      check(result.rewrittenFiles).deepEquals(['lib/myapp.dart']);
 
-      expect(project.read(fooPath), fooLibrary(one: '0 + 11'));
+      check(project.read(fooPath)).equals(fooLibrary(one: '0 + 11'));
       await d
           .file('app/lib/src/third_party/foo/lib/extra.dart', '// extra\n')
           .validate();
-      expect(
-        project.read('lib/src/third_party/patch/foo-change-one.patch'),
-        allOf(
-          startsWith('Changes one().\n\n'),
-          contains('-int one() => 0 + 1;\n+int one() => 0 + 11;\n'),
-        ),
-      );
-      expect(
-        project.read('vendor.lock'),
-        allOf(
-          contains('version: 1.2.0'),
-          contains('patches:\n      - change-one\n      - add-extra\n'),
-        ),
-      );
-      expect(await verifyProblems(), isEmpty);
+      check(project.read('lib/src/third_party/patch/foo-change-one.patch'))
+        ..startsWith('Changes one().\n\n')
+        ..contains('-int one() => 0 + 1;\n+int one() => 0 + 11;\n');
+      check(project.read('vendor.lock'))
+        ..contains('version: 1.2.0')
+        ..contains('patches:\n      - change-one\n      - add-extra\n');
+      await check(verifyProblems()).completes((it) => it.isEmpty());
     });
 
     test('a conflict can be aborted', () async {
@@ -928,14 +876,14 @@ $more''');
       await project.runJson(['sync'], exitCode: 1);
 
       await project.runJson(['abort']);
-      expect(project.read(fooPath), fooLibrary(one: '11'));
-      expect(project.read('vendor.lock'), lock);
-      expect((await packageStatus()).state, PackageState.outOfDate);
+      check(project.read(fooPath)).equals(fooLibrary(one: '11'));
+      check(project.read('vendor.lock')).equals(lock);
+      check((await packageStatus()).state).equals(PackageState.outOfDate);
 
       // Going back to the old version leaves everything as it was.
       setVersion('1.0.0');
-      expect((await sync()).packages.single, isA<PackageUnchanged>());
-      expect(await verifyProblems(), isEmpty);
+      check((await sync()).packages.single).isA<PackageUnchanged>();
+      await check(verifyProblems()).completes((it) => it.isEmpty());
     });
 
     test('a patch that is part of the new version becomes empty', () async {
@@ -948,21 +896,19 @@ $more''');
       );
       setVersion('1.3.0');
 
-      expect((await sync()).packages.single, isA<PackageUpdated>());
-      expect(
+      check((await sync()).packages.single).isA<PackageUpdated>();
+      check(
         project.warnings.single,
-        contains('Patch change-one of foo changes nothing'),
-      );
-      expect(
+      ).contains('Patch change-one of foo changes nothing');
+      check(
         project.read('lib/src/third_party/patch/foo-change-one.patch'),
-        'Changes one().\n\n',
-      );
-      expect(project.read(fooPath), fooLibrary(one: '11'));
-      expect(await verifyProblems(), isEmpty);
+      ).equals('Changes one().\n\n');
+      check(project.read(fooPath)).equals(fooLibrary(one: '11'));
+      await check(verifyProblems()).completes((it) => it.isEmpty());
 
       // Without scratch repository the empty patch still applies.
       Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-      expect(await verifyProblems(), isEmpty);
+      await check(verifyProblems()).completes((it) => it.isEmpty());
     });
 
     test('a patch removed from vendor.yaml is un-applied', () async {
@@ -970,14 +916,14 @@ $more''');
         'vendor.yaml',
         project.read('vendor.yaml').replaceFirst('      - change-one\n', ''),
       );
-      expect((await sync()).packages.single, isA<PackageUpdated>());
-      expect(project.read(fooPath), fooLibrary());
+      check((await sync()).packages.single).isA<PackageUpdated>();
+      check(project.read(fooPath)).equals(fooLibrary());
       await d
           .file('app/lib/src/third_party/foo/lib/extra.dart', '// extra\n')
           .validate();
-      expect(await verifyProblems(), isEmpty);
+      await check(verifyProblems()).completes((it) => it.isEmpty());
       // The file is kept, sync does not delete patches.
-      expect((await packageStatus()).unlistedPatches, ['change-one']);
+      check((await packageStatus()).unlistedPatches).deepEquals(['change-one']);
     });
 
     test('patches can be reordered in vendor.yaml', () async {
@@ -990,25 +936,23 @@ $more''');
               '      - add-extra\n      - change-one\n',
             ),
       );
-      expect(
-        (await verifyProblems()).single.message,
+      check((await verifyProblems()).single.message).equals(
         'For foo, patches are applied in another order than vendor.yaml '
         'lists them.',
       );
       // The tree is the same, the patch files are rewritten.
       await sync();
-      expect(project.read(fooPath), fooLibrary(one: '11'));
-      expect(
+      check(project.read(fooPath)).equals(fooLibrary(one: '11'));
+      check(
         project.read('vendor.lock'),
-        contains('patches:\n      - add-extra\n      - change-one\n'),
-      );
-      expect(await verifyProblems(), isEmpty);
+      ).contains('patches:\n      - add-extra\n      - change-one\n');
+      await check(verifyProblems()).completes((it) => it.isEmpty());
     });
 
     test('removing the package deletes its patches', () async {
       project.write('lib/src/third_party/patch/other-fix.patch', '');
       project.write('vendor.yaml', '{}');
-      expect((await sync()).packages.single, isA<PackageRemoved>());
+      check((await sync()).packages.single).isA<PackageRemoved>();
       await d.dir('app/lib/src/third_party', [
         d.nothing('foo'),
         d.dir('patch', [
@@ -1024,18 +968,14 @@ $more''');
         d.path('app/lib/src/third_party/patch/foo-add-extra.patch'),
       ).deleteSync();
       final result = await project.run(['sync']);
-      expect(result.exitCode, isNot(0));
-      expect(
-        result.err,
-        contains(
-          'Patch add-extra of foo has no file '
-          'lib/src/third_party/patch/foo-add-extra.patch.',
-        ),
+      check(result.exitCode).not((it) => it.equals(0));
+      check(result.err).contains(
+        'Patch add-extra of foo has no file '
+        'lib/src/third_party/patch/foo-add-extra.patch.',
       );
-      expect(
+      check(
         (await verifyProblems()).single.message,
-        contains('Patch add-extra of foo has no file'),
-      );
+      ).contains('Patch add-extra of foo has no file');
     });
 
     test('a patch that does not apply is reported by verify', () async {
@@ -1045,10 +985,9 @@ $more''');
             .read('lib/src/third_party/patch/foo-change-one.patch')
             .replaceFirst('-int one() => 1;', '-int one() => 100;'),
       );
-      expect(
+      check(
         (await verifyProblems()).single.message,
-        'Patch change-one of foo does not apply.',
-      );
+      ).equals('Patch change-one of foo does not apply.');
     });
 
     test('patch files with CRLF line endings apply', () async {
@@ -1056,21 +995,21 @@ $more''');
         final path = 'lib/src/third_party/patch/foo-$slug.patch';
         project.write(path, project.read(path).replaceAll('\n', '\r\n'));
       }
-      expect(await verifyProblems(), isEmpty);
-      expect((await sync()).packages.single, isA<PackageUnchanged>());
+      await check(verifyProblems()).completes((it) => it.isEmpty());
+      check((await sync()).packages.single).isA<PackageUnchanged>();
 
       Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-      expect(await verifyProblems(), isEmpty);
+      await check(verifyProblems()).completes((it) => it.isEmpty());
     });
 
     test('a description edited by hand is kept', () async {
       const path = 'lib/src/third_party/patch/foo-add-extra.patch';
       project.write(path, 'Adds a library.\n\n${project.read(path)}');
-      expect(await verifyProblems(), isEmpty);
+      await check(verifyProblems()).completes((it) => it.isEmpty());
 
       setVersion('1.1.0');
       await sync();
-      expect(project.read(path), startsWith('Adds a library.\n\ndiff --git '));
+      check(project.read(path)).startsWith('Adds a library.\n\ndiff --git ');
     });
   });
 
@@ -1105,7 +1044,7 @@ vendored_dependencies:
       await sync();
       // A patch whose context is code that the formatter treats differently.
       const path = 'lib/src/third_party/styled/lib/a.dart';
-      expect(project.read(path), contains('    2,\n  );\n  // one\n'));
+      check(project.read(path)).contains('    2,\n  );\n  // one\n');
       project.write(path, project.read(path).replaceFirst('h(0)', 'h(1)'));
       await patch(['new', 'styled', 'change-argument']);
       project.write(
@@ -1115,34 +1054,28 @@ vendored_dependencies:
     });
 
     test('sync merges the patches', () async {
-      expect((await verifyProblems()).single.name, 'styled');
-      expect((await sync()).packages.single, isA<PackageUpdated>());
-      expect(
+      check((await verifyProblems()).single.name).equals('styled');
+      check((await sync()).packages.single).isA<PackageUpdated>();
+      check(
         project.read('lib/src/third_party/styled/lib/a.dart'),
-        contains('  g(1, 2);\n  // one\n  // two\n  h(1);\n'),
-      );
-      expect(await verifyProblems(), isEmpty);
+      ).contains('  g(1, 2);\n  // one\n  // two\n  h(1);\n');
+      await check(verifyProblems()).completes((it) => it.isEmpty());
     });
 
     test('sync --force merges them without scratch repository', () async {
       Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
       final refused = await project.run(['sync']);
-      expect(refused.exitCode, isNot(0));
-      expect(
-        refused.err,
-        allOf(
-          contains('Patch change-argument of styled does not apply'),
-          contains('sync --force'),
-        ),
-      );
+      check(refused.exitCode).not((it) => it.equals(0));
+      check(refused.err)
+        ..contains('Patch change-argument of styled does not apply')
+        ..contains('sync --force');
 
       final forced = await project.runJson(['sync', '--force']) as SyncResult;
-      expect(forced.packages.single, isA<PackageUpdated>());
-      expect(
+      check(forced.packages.single).isA<PackageUpdated>();
+      check(
         project.read('lib/src/third_party/styled/lib/a.dart'),
-        contains('  g(1, 2);\n  // one\n  // two\n  h(1);\n'),
-      );
-      expect(await verifyProblems(), isEmpty);
+      ).contains('  g(1, 2);\n  // one\n  // two\n  h(1);\n');
+      await check(verifyProblems()).completes((it) => it.isEmpty());
     });
   });
 }

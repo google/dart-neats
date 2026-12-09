@@ -14,6 +14,7 @@
 
 import 'dart:io' show Platform;
 
+import 'package:checks/checks.dart';
 import 'package:pub_semver/pub_semver.dart' show Version;
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
@@ -23,6 +24,7 @@ import 'package:vendor/src/git.dart';
 import 'package:vendor/src/lock.dart';
 import 'package:vendor/src/source/upstream.dart';
 
+import '../checks_ext.dart';
 import '../test_git_repository.dart';
 import '../test_project.dart';
 
@@ -59,27 +61,21 @@ void main() {
         pin: pin,
       );
 
-  Matcher failsWith(String message) => throwsA(
-    isA<VendorFailure>().having((e) => e.message, 'message', contains(message)),
-  );
-
   test('fetches and pins a hosted package', () async {
     final upstream = await fetch('1.0.0');
 
     final source = upstream.source as LockedHostedSource;
-    expect(source.version, Version(1, 0, 0));
-    expect(source.hostedUrl, project.server.url);
-    expect(source.sha256, project.server.archiveHash('foo', '1.0.0'));
-    expect(upstream.pubspec.name, 'foo');
-    expect(upstream.pubspec.environment['sdk'].toString(), '^3.2.0');
-    expect(
-      await repository.readFile(upstream.tree, 'lib/foo.dart'),
-      '// 1.0.0\n',
-    );
-    expect(project.server.requests, [
-      'api/packages/foo',
-      'archives/foo-1.0.0.tar.gz',
-    ]);
+    check(source.version).equals(Version(1, 0, 0));
+    check(source.hostedUrl).equals(project.server.url);
+    check(source.sha256).equals(project.server.archiveHash('foo', '1.0.0'));
+    check(upstream.pubspec.name).equals('foo');
+    check(upstream.pubspec.environment['sdk'].toString()).equals('^3.2.0');
+    await check(
+      repository.readFile(upstream.tree, 'lib/foo.dart'),
+    ).completes((it) => it.equals('// 1.0.0\n'));
+    check(
+      project.server.requests,
+    ).deepEquals(['api/packages/foo', 'archives/foo-1.0.0.tar.gz']);
   });
 
   test('does not fetch what the repository holds', () async {
@@ -88,19 +84,19 @@ void main() {
 
     // With a pin nothing is requested.
     final pinned = await fetch('1.0.0', pin: first.source);
-    expect(pinned.tree, first.tree);
-    expect(pinned.source.toJson(), first.source.toJson());
-    expect(project.server.requests, isEmpty);
+    check(pinned.tree).equals(first.tree);
+    check(pinned.source.toJson()).deepEquals(first.source.toJson());
+    check(project.server.requests).isEmpty();
 
     // Without a pin the hash is looked up, the archive is not downloaded.
     final unpinned = await fetch('1.0.0');
-    expect(unpinned.tree, first.tree);
-    expect(project.server.requests, ['api/packages/foo']);
+    check(unpinned.tree).equals(first.tree);
+    check(project.server.requests).deepEquals(['api/packages/foo']);
 
     // Another version replaces what is held.
     final other = await fetch('1.1.0');
-    expect(other.tree, isNot(first.tree));
-    expect(project.server.requests, contains('archives/foo-1.1.0.tar.gz'));
+    check(other.tree).not((it) => it.equals(first.tree));
+    check(project.server.requests).contains('archives/foo-1.1.0.tar.gz');
   });
 
   test('a pin keeps the repository URL it was created with', () async {
@@ -109,10 +105,9 @@ void main() {
       hostedUrl: Uri.parse('${project.server.url}/'),
     );
     final again = await fetch('1.0.0', pin: first.source);
-    expect(
+    check(
       (again.source as LockedHostedSource).hostedUrl,
-      Uri.parse('${project.server.url}/'),
-    );
+    ).equals(Uri.parse('${project.server.url}/'));
   });
 
   test('fails when the archive is not the pinned one', () async {
@@ -122,13 +117,13 @@ void main() {
     );
 
     // What is held is used as long as it matches the pin.
-    expect((await fetch('1.0.0', pin: first.source)).tree, first.tree);
+    check((await fetch('1.0.0', pin: first.source)).tree).equals(first.tree);
 
     final other = await Repository.open(
       Git(Platform.environment, emptyFile: d.path('gitconfig')),
       d.path('other'),
     );
-    expect(
+    await check(
       fetchUpstream(
         project.context,
         other,
@@ -136,7 +131,8 @@ void main() {
         source: HostedSource(Version(1, 0, 0)),
         pin: first.source,
       ),
-      failsWith(
+    ).throws<VendorFailure>(
+      (it) => it.message.contains(
         'has sha256 ${project.server.archiveHash('foo', '1.0.0')}, but '
         'vendor.lock pins ${(first.source as LockedHostedSource).sha256}',
       ),
@@ -144,7 +140,9 @@ void main() {
   });
 
   test('fails for a version that does not exist', () async {
-    expect(fetch('3.0.0'), failsWith('Package foo has no version 3.0.0'));
+    await check(fetch('3.0.0')).throws<VendorFailure>(
+      (it) => it.message.contains('Package foo has no version 3.0.0'),
+    );
   });
 
   test('fails when the archive is not the listed one', () async {
@@ -159,7 +157,7 @@ void main() {
     );
 
     // The listing still has the pinned hash, the archive is what counts.
-    await expectLater(
+    await check(
       fetchUpstream(
         project.context,
         other,
@@ -167,27 +165,34 @@ void main() {
         source: HostedSource(Version(1, 0, 0)),
         pin: pin,
       ),
-      failsWith('has sha256 $served, but vendor.lock pins ${pin.sha256}'),
+    ).throws<VendorFailure>(
+      (it) => it.message.contains(
+        'has sha256 $served, but vendor.lock pins ${pin.sha256}',
+      ),
     );
-    await expectLater(
+    await check(
       fetchUpstream(
         project.context,
         other,
         package: 'foo',
         source: HostedSource(Version(1, 0, 0)),
       ),
-      failsWith('has sha256 $served, but the repository lists ${pin.sha256}'),
+    ).throws<VendorFailure>(
+      (it) => it.message.contains(
+        'has sha256 $served, but the repository lists ${pin.sha256}',
+      ),
     );
-    expect(await other.resolve('refs/vendor/upstream'), isNull);
+    await check(
+      other.resolve('refs/vendor/upstream'),
+    ).completes((it) => it.isNull());
   });
 
   test('pins the archive when the repository lists no hash', () async {
     project.server.provideHashes = false;
     final upstream = await fetch('1.0.0');
-    expect(
+    check(
       (upstream.source as LockedHostedSource).sha256,
-      project.server.archiveHash('foo', '1.0.0'),
-    );
+    ).equals(project.server.archiveHash('foo', '1.0.0'));
 
     // The archive is downloaded again to compare it with the pin.
     project.server.replacedArchives['foo-1.0.0.tar.gz'] = project.server
@@ -196,7 +201,7 @@ void main() {
       Git(Platform.environment, emptyFile: d.path('gitconfig')),
       d.path('other'),
     );
-    expect(
+    await check(
       fetchUpstream(
         project.context,
         other,
@@ -204,7 +209,8 @@ void main() {
         source: HostedSource(Version(1, 0, 0)),
         pin: upstream.source,
       ),
-      failsWith('but vendor.lock pins'),
+    ).throws<VendorFailure>(
+      (it) => it.message.contains('but vendor.lock pins'),
     );
   });
 
@@ -216,7 +222,7 @@ void main() {
       ]),
     );
     final upstream = await fetch('4.0.0');
-    expect(upstream.pubspec.environment, isEmpty);
+    check(upstream.pubspec.environment).isEmpty();
   });
 
   group('git', () {
@@ -247,16 +253,19 @@ void main() {
     test('fetches and pins a package in a folder of a repository', () async {
       final fetched = await fetchGit();
       final source = fetched.source as LockedGitSource;
-      expect(
-        (source.url, source.ref, source.path, source.commit),
-        (upstream.path, 'main', 'pkgs/foo', commit),
-      );
-      expect(fetched.pubspec.name, 'foo');
-      expect(
-        await repository.readFile(fetched.tree, 'lib/foo.dart'),
-        '// git\n',
-      );
-      expect(await repository.readFile(fetched.tree, 'README.md'), isNull);
+      check((
+        source.url,
+        source.ref,
+        source.path,
+        source.commit,
+      )).equals((upstream.path, 'main', 'pkgs/foo', commit));
+      check(fetched.pubspec.name).equals('foo');
+      await check(
+        repository.readFile(fetched.tree, 'lib/foo.dart'),
+      ).completes((it) => it.equals('// git\n'));
+      await check(
+        repository.readFile(fetched.tree, 'README.md'),
+      ).completes((it) => it.isNull());
     });
 
     test('the pin holds when the branch moves', () async {
@@ -266,28 +275,26 @@ void main() {
       ]);
 
       final pinned = await fetchGit(pin: fetched.source);
-      expect(pinned.tree, fetched.tree);
-      expect((pinned.source as LockedGitSource).commit, commit);
+      check(pinned.tree).equals(fetched.tree);
+      check((pinned.source as LockedGitSource).commit).equals(commit);
 
       final unpinned = await fetchGit();
-      expect(unpinned.tree, isNot(fetched.tree));
-      expect(
-        await repository.readFile(unpinned.tree, 'lib/foo.dart'),
-        '// moved\n',
-      );
+      check(unpinned.tree).not((it) => it.equals(fetched.tree));
+      await check(
+        repository.readFile(unpinned.tree, 'lib/foo.dart'),
+      ).completes((it) => it.equals('// moved\n'));
     });
 
     test('follows a symbolic link to the pubspec.yaml', () async {
       await upstream.run(['rm', '--quiet', 'pkgs/bar/pubspec.yaml']);
       await upstream.stageLink('pkgs/bar/pubspec.yaml', '../foo/pubspec.yaml');
       await upstream.commitStaged();
-      expect((await fetchGit(path: 'pkgs/bar')).pubspec.name, 'foo');
+      check((await fetchGit(path: 'pkgs/bar')).pubspec.name).equals('foo');
 
       await upstream.stageLink('pkgs/bar/pubspec.yaml', 'name: foo');
       await upstream.commitStaged();
-      await expectLater(
-        fetchGit(path: 'pkgs/bar'),
-        failsWith(
+      await check(fetchGit(path: 'pkgs/bar')).throws<VendorFailure>(
+        (it) => it.message.contains(
           'The pubspec.yaml of package foo is a symbolic link to a path '
           'that is not in the repository.',
         ),
@@ -295,9 +302,10 @@ void main() {
     });
 
     test('fails when the folder is not the package', () async {
-      expect(
-        fetchGit(path: 'pkgs/missing'),
-        failsWith('There is no folder pkgs/missing in ${upstream.path}'),
+      await check(fetchGit(path: 'pkgs/missing')).throws<VendorFailure>(
+        (it) => it.message.contains(
+          'There is no folder pkgs/missing in ${upstream.path}',
+        ),
       );
       // A file, a symbolic link and a submodule are not folders.
       await upstream.stageLink('link', 'pkgs/foo');
@@ -309,18 +317,18 @@ void main() {
       ]);
       await upstream.commitStaged();
       for (final path in ['README.md', 'link', 'sub']) {
-        await expectLater(
-          fetchGit(path: path),
-          failsWith('There is no folder $path in ${upstream.path}'),
+        await check(fetchGit(path: path)).throws<VendorFailure>(
+          (it) => it.message.contains(
+            'There is no folder $path in ${upstream.path}',
+          ),
         );
       }
-      expect(
-        fetchGit(path: 'pkgs/bar'),
-        failsWith('Expected package foo and found package bar.'),
+      await check(fetchGit(path: 'pkgs/bar')).throws<VendorFailure>(
+        (it) =>
+            it.message.contains('Expected package foo and found package bar.'),
       );
-      expect(
-        fetchGit(path: '.'),
-        failsWith('Package foo has no pubspec.yaml.'),
+      await check(fetchGit(path: '.')).throws<VendorFailure>(
+        (it) => it.message.contains('Package foo has no pubspec.yaml.'),
       );
     });
   });

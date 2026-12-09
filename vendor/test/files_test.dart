@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/files.dart';
@@ -44,7 +45,7 @@ void main() {
       d.dir('.dart_tool', [d.file('hidden.dart', '')]),
     ]).create();
 
-    expect(listDartFiles(d.path('pkg')), [
+    check(listDartFiles(d.path('pkg'))).deepEquals([
       'build.dart',
       'integration_test/a_test.dart',
       'lib/pkg.dart',
@@ -54,7 +55,9 @@ void main() {
       'tool/gen.dart',
     ]);
 
-    expect(listDartFiles(d.path('pkg'), exclude: {'lib/src/third_party/foo'}), [
+    check(
+      listDartFiles(d.path('pkg'), exclude: {'lib/src/third_party/foo'}),
+    ).deepEquals([
       'build.dart',
       'integration_test/a_test.dart',
       'lib/pkg.dart',
@@ -63,9 +66,9 @@ void main() {
       'tool/gen.dart',
     ]);
 
-    expect(listDartFiles(d.path('pkg/lib/src/third_party/foo')), [
-      'lib/foo.dart',
-    ]);
-    expect(listDartFiles(d.path('missing')), isEmpty);
+    check(
+      listDartFiles(d.path('pkg/lib/src/third_party/foo')),
+    ).deepEquals(['lib/foo.dart']);
+    check(listDartFiles(d.path('missing'))).isEmpty();
   });
 }
