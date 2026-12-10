@@ -32,7 +32,8 @@ import_rewrites:
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 ''';
 
   setUp(() async {
@@ -80,12 +81,10 @@ vendored_dependencies:
 
     final problem = (await problems()).single;
     check(problem.name).equals('foo');
-    check(
-      problem.message,
-    ).contains('is not what vendor.lock and its patches describe');
-    check(
-      problem.files.map((f) => '$f'),
-    ).deepEquals(['added extra.txt', 'modified lib/foo.dart']);
+    check(problem.message)
+        .contains('is not what vendor.lock and its patches describe');
+    check(problem.files.map((f) => '$f'))
+        .deepEquals(['added extra.txt', 'modified lib/foo.dart']);
 
     final result = await project.run(['verify']);
     check(result.exitCode).equals(1);
@@ -95,9 +94,8 @@ vendored_dependencies:
   });
 
   test('reports a missing folder', () async {
-    Directory(
-      d.path('app/lib/src/third_party/foo'),
-    ).deleteSync(recursive: true);
+    Directory(d.path('app/lib/src/third_party/foo'))
+        .deleteSync(recursive: true);
     await check(problems()).completes(
       (it) =>
           it.single.message.equals('lib/src/third_party/foo does not exist.'),
@@ -109,25 +107,26 @@ vendored_dependencies:
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.1.0
+    hosted:
+      version: 1.1.0
     language_version: upstream
   other:
     package: foo
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 ''');
     check((await problems()).map((p) => p.message)).deepEquals([
       'The import_rewrites of the root package in vendor.yaml have not been '
           'applied.',
-      'For foo, version is 1.1.0 in vendor.yaml and 1.0.0 in vendor.lock.',
+      'For foo, hosted.version is 1.1.0 in vendor.yaml and 1.0.0 in vendor.lock.',
       'For foo, language_version is upstream in vendor.yaml and absent in '
           'vendor.lock.',
       'other is not vendored.',
     ]);
 
     project.write('vendor.yaml', '{}');
-    check(
-      (await problems()).map((p) => p.message),
-    ).contains('foo is vendored and not in vendor.yaml.');
+    check((await problems()).map((p) => p.message))
+        .contains('foo is vendored and not in vendor.yaml.');
   });
 
   test('reports a renamed root package', () async {
@@ -146,9 +145,8 @@ vendored_dependencies:
     await project.server.add(
       package('foo', '1.0.0', lib: [d.file('foo.dart', 'void evil() {}\n')]),
     );
-    await check(
-      problems(),
-    ).completes((it) => it.single.message.contains('vendor.lock pins'));
+    await check(problems())
+        .completes((it) => it.single.message.contains('vendor.lock pins'));
   });
 
   test('reports an SDK constraint that is too low', () async {
@@ -173,11 +171,11 @@ vendored_dependencies:
 vendored_dependencies:
   styled:
     package: styled
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 ''');
-    await check(
-      project.run(['sync', '--force']),
-    ).completes((it) => it.exitCode.equals(0));
+    await check(project.run(['sync', '--force']))
+        .completes((it) => it.exitCode.equals(0));
     await check(problems()).completes((it) => it.isEmpty());
 
     project.write(

@@ -15,6 +15,7 @@
 import 'dart:convert' show jsonEncode, utf8;
 import 'dart:io' show Directory, File, IOException, Platform;
 
+import 'package:checked_yaml/checked_yaml.dart' show ParsedYamlException;
 import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart' show Version;
 import 'package:pubspec_parse/pubspec_parse.dart' show Pubspec;
@@ -101,8 +102,8 @@ final class Project {
         }
       }
       return Project._(ctx, root, config, lock);
-    } on FormatException catch (e) {
-      throw VendorFailure(ExitCode.config, e.toString());
+    } on ParsedYamlException catch (e) {
+      throw VendorFailure(ExitCode.config, e.formattedMessage ?? e.message);
     } on IOException catch (e) {
       throw VendorFailure(ExitCode.ioError, 'Unable to read configuration: $e');
     }
@@ -226,12 +227,8 @@ final class Project {
       return null;
     }
     return switch ((dependency.source, locked.source)) {
-      (
-        HostedSource(:final version, :final hostedUrl),
-        final LockedHostedSource pin,
-      )
-          when version == pin.version &&
-              (hostedUrl == null || hostedUrl == pin.hostedUrl) =>
+      (HostedSource(:final version, :final url), final LockedHostedSource pin)
+          when version == pin.version && (url == null || url == pin.url) =>
         pin,
       (
         GitSource(:final url, :final ref, :final path),

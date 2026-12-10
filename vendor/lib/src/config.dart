@@ -12,11 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'package:checked_yaml/checked_yaml.dart' show checkedYamlDecode;
+import 'package:glob/glob.dart' show Glob;
+import 'package:json_annotation/json_annotation.dart';
+import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart' show Version;
-import 'package:source_span/source_span.dart'
-    show SourceSpan, SourceSpanFormatException;
 
-import 'yaml_reader.dart';
+part 'config.g.dart';
 
 /// Files copied from a package when `include` is not given in `vendor.yaml`.
 const defaultInclude = [
@@ -33,6 +35,7 @@ const reservedNames = {'patch'};
 
 final _namePattern = RegExp(r'^[a-z_][a-z0-9_]*$');
 final _slugPattern = RegExp(r'^[a-z0-9_-]+$');
+final _digits = RegExp(r'^[0-9]+$');
 
 /// Whether [slug] can be the name of a patch.
 bool isValidSlug(String slug) => _slugPattern.hasMatch(slug);
@@ -40,155 +43,180 @@ bool isValidSlug(String slug) => _slugPattern.hasMatch(slug);
 /// Whether [name] can be the name of a package or of a vendored folder.
 bool isValidName(String name) => _namePattern.hasMatch(name);
 
-/// Checks that [name], written at [span], can be the name of a vendored
-/// folder.
+/// Whether [url] can be the URL of a package repository.
+bool isHostedUrl(Uri url) => url.isScheme('http') || url.isScheme('https');
+
+/// Checks the names of the folders in `vendored_dependencies`.
 ///
-/// Throws [FormatException] if it cannot.
-void checkVendoredName(String name, SourceSpan span) {
-  if (!isValidName(name) || reservedNames.contains(name)) {
-    throw SourceSpanFormatException(
-      '"$name" cannot be the name of a vendored package',
-      span,
-    );
+/// Throws if one of [names] cannot be the name of a vendored folder.
+void checkVendoredNames(Iterable<String> names) {
+  for (final name in names) {
+    if (!isValidName(name) || reservedNames.contains(name)) {
+      throw ArgumentError.value(
+        name,
+        'dependencies',
+        '"$name" cannot be the name of a vendored package',
+      );
+    }
   }
 }
 
-/// Reads the name of the package of an entry from [reader].
+/// Checks the keys that an entry has in both `vendor.yaml` and `vendor.lock`.
 ///
-/// Throws [FormatException] if there is none, or if it is not a package name.
-String readPackageName(YamlReader reader) {
-  final package = reader.requiredString('package');
+/// Throws if:
+///  * [package] is not a package name,
+///  * not exactly one of [hosted] and [git] is given,
+///  * one of [include] is not a glob pattern,
+///  * one of [patches] cannot be the name of a patch, or is listed more than
+///    once.
+void checkEntry({
+  required String package,
+  required Object? hosted,
+  required Object? git,
+  required List<String> include,
+  required List<String> patches,
+}) {
   if (!isValidName(package)) {
-    throw SourceSpanFormatException(
+    throw ArgumentError.value(
+      package,
+      'package',
       '"$package" is not a package name',
-      reader.spanOf('package'),
     );
   }
-  return package;
-}
-
-/// Reads the names of the patches of an entry from [reader].
-///
-/// Throws [FormatException] if one of them cannot be the name of a patch, or
-/// is listed more than once.
-List<String> readPatches(YamlReader reader) {
-  final patches = reader.stringList('patches') ?? const <String>[];
+  if ((hosted == null) == (git == null)) {
+    throw ArgumentError('Exactly one of "hosted" and "git" must be given');
+  }
+  for (final pattern in include) {
+    try {
+      Glob(pattern, context: p.posix);
+    } on FormatException catch (e) {
+      throw ArgumentError.value(
+        pattern,
+        'include',
+        '"$pattern" is not a glob pattern: ${e.message}',
+      );
+    }
+  }
   for (final slug in patches) {
     if (!isValidSlug(slug)) {
-      throw SourceSpanFormatException(
+      throw ArgumentError.value(
+        slug,
+        'patches',
         '"$slug" cannot be the name of a patch, use lowercase letters, '
-        'digits, "-" and "_"',
-        reader.spanOf('patches'),
+            'digits, "-" and "_"',
       );
     }
   }
   if (patches.toSet().length != patches.length) {
-    throw SourceSpanFormatException(
+    throw ArgumentError.value(
+      patches,
+      'patches',
       'A patch is listed more than once',
-      reader.spanOf('patches'),
     );
   }
-  return patches;
 }
 
 /// What the vendored packages should be, as written in `vendor.yaml`.
+@JsonSerializable(disallowUnrecognizedKeys: true)
 final class VendorConfig {
   /// Rewrites for the root package, from package name to the name of the
   /// vendored folder that replaces it.
   final Map<String, String> importRewrites;
 
   /// Vendored packages by folder name in `lib/src/third_party/`.
+  @JsonKey(name: 'vendored_dependencies')
   final Map<String, VendoredDependency> dependencies;
 
-  VendorConfig({this.importRewrites = const {}, this.dependencies = const {}});
+  /// Creates a configuration.
+  ///
+  /// Throws if:
+  ///  * a name in [dependencies] cannot be the name of a vendored folder,
+  ///  * [importRewrites] breaks the rules for the rewrites of one scope, see
+  ///    [VendoredDependency.new],
+  ///  * a package is rewritten to a folder that is not in [dependencies].
+  VendorConfig({this.importRewrites = const {}, this.dependencies = const {}}) {
+    checkVendoredNames(dependencies.keys);
+    _checkRewrites(importRewrites, null);
+    for (final MapEntry(key: from, value: to) in importRewrites.entries) {
+      if (!dependencies.containsKey(to)) {
+        throw ArgumentError.value(
+          to,
+          'importRewrites',
+          'Cannot rewrite package:$from to "$to", which is not in '
+              'vendored_dependencies',
+        );
+      }
+    }
+    for (final MapEntry(key: name, value: dependency) in dependencies.entries) {
+      for (final MapEntry(key: from, value: to)
+          in dependency.importRewrites.entries) {
+        if (!dependencies.containsKey(to)) {
+          throw ArgumentError.value(
+            to,
+            'dependencies',
+            'Cannot rewrite package:$from to "$to" in $name, which is not in '
+                'vendored_dependencies',
+          );
+        }
+      }
+    }
+  }
+
+  factory VendorConfig.fromJson(Map json) => _$VendorConfigFromJson(json);
 
   /// Parses the contents of a `vendor.yaml` file.
   ///
-  /// Throws [FormatException] if [yaml] is not a valid configuration.
-  factory VendorConfig.fromYaml(String yaml, {Uri? sourceUrl}) {
-    final reader = readYamlMap(yaml, sourceUrl: sourceUrl);
-    final dependencies = <String, VendoredDependency>{};
-    final entries = reader.map('vendored_dependencies');
-    for (final name in entries?.keys ?? const <String>[]) {
-      checkVendoredName(name, entries!.spanOf(name));
-      dependencies[name] = VendoredDependency._read(entries.requiredMap(name));
-    }
-    final config = VendorConfig(
-      importRewrites: reader.stringMap('import_rewrites'),
-      dependencies: dependencies,
-    );
-    reader.done();
-
-    _checkRewrites(config.importRewrites, dependencies, reader, null);
-    for (final MapEntry(key: name, value: dependency) in dependencies.entries) {
-      _checkRewrites(
-        dependency.importRewrites,
-        dependencies,
-        entries!.requiredMap(name),
-        dependency.package,
+  /// An empty file is an empty configuration.
+  ///
+  /// Throws `ParsedYamlException` if [yaml] is not a valid configuration.
+  factory VendorConfig.fromYaml(String yaml, {Uri? sourceUrl}) =>
+      checkedYamlDecode(
+        yaml,
+        (json) => json == null ? VendorConfig() : VendorConfig.fromJson(json),
+        sourceUrl: sourceUrl,
+        allowNull: true,
       );
-    }
-    return config;
-  }
 
-  Map<String, Object?> toJson() => {
-    'import_rewrites': importRewrites,
-    'vendored_dependencies': {
-      for (final MapEntry(:key, :value) in dependencies.entries)
-        key: value.toJson(),
-    },
-  };
+  Map<String, Object?> toJson() => _$VendorConfigToJson(this);
 }
 
-/// Checks the `import_rewrites` of one scope.
-///
-/// Two packages rewritten to the same vendored folder could not be told apart
-/// when the rewrite is reversed.
-void _checkRewrites(
-  Map<String, String> rewrites,
-  Map<String, VendoredDependency> dependencies,
-  YamlReader scope,
-  String? ownPackage,
-) {
-  final span = scope.spanOf('import_rewrites');
+/// Checks the `import_rewrites` of one scope, see [VendoredDependency.new].
+void _checkRewrites(Map<String, String> rewrites, String? ownPackage) {
   final targets = <String, String>{};
   for (final MapEntry(key: from, value: to) in rewrites.entries) {
+    final String? message;
     if (!isValidName(from)) {
-      throw SourceSpanFormatException('"$from" is not a package name', span);
+      message = '"$from" is not a package name';
+    } else if (from == ownPackage) {
+      message = 'Imports of package:$from within itself are always rewritten';
+    } else if (targets[to] case final other?) {
+      message = 'Cannot rewrite both package:$other and package:$from to "$to"';
+    } else {
+      message = null;
     }
-    if (!dependencies.containsKey(to)) {
-      throw SourceSpanFormatException(
-        'Cannot rewrite package:$from to "$to", which is not in '
-        'vendored_dependencies',
-        span,
-      );
-    }
-    if (from == ownPackage) {
-      throw SourceSpanFormatException(
-        'Imports of package:$from within itself are always rewritten',
-        span,
-      );
-    }
-    final other = targets[to];
-    if (other != null) {
-      throw SourceSpanFormatException(
-        'Cannot rewrite both package:$other and package:$from to "$to"',
-        span,
-      );
+    if (message != null) {
+      throw ArgumentError.value(from, 'importRewrites', message);
     }
     targets[to] = from;
   }
 }
 
 /// A package to vendor, an entry of `vendored_dependencies` in `vendor.yaml`.
+@JsonSerializable(disallowUnrecognizedKeys: true)
 final class VendoredDependency {
   /// Name of the package.
   final String package;
 
-  /// Where the package is fetched from.
-  final Source source;
+  /// The package repository that the package is fetched from, `null` when it
+  /// comes from [git].
+  final HostedSource? hosted;
+
+  /// The git repository that the package is fetched from, `null` when it comes
+  /// from [hosted].
+  final GitSource? git;
 
   /// Language version of the vendored libraries.
+  @JsonKey(toJson: languageVersionToJson)
   final LanguageVersion languageVersion;
 
   /// Rewrites for the vendored package, from package name to the name of the
@@ -201,103 +229,84 @@ final class VendoredDependency {
   /// Names of the patches for the vendored folder, in the order they apply.
   final List<String> patches;
 
+  /// Creates an entry.
+  ///
+  /// Throws if:
+  ///  * [package] is not a package name,
+  ///  * not exactly one of [hosted] and [git] is given,
+  ///  * a key of [importRewrites] is not a package name, or is [package],
+  ///    whose imports within itself are always rewritten,
+  ///  * [importRewrites] has two packages for one folder, which could not be
+  ///    told apart when the rewrite is reversed,
+  ///  * one of [include] is not a glob pattern,
+  ///  * one of [patches] cannot be the name of a patch, or is listed more than
+  ///    once.
   VendoredDependency({
     required this.package,
-    required this.source,
-    this.languageVersion = const InheritLanguageVersion(),
+    this.hosted,
+    this.git,
+    this.languageVersion = LanguageVersion.inherit,
     this.importRewrites = const {},
     this.include = defaultInclude,
     this.patches = const [],
-  });
-
-  factory VendoredDependency._read(YamlReader reader) {
-    final package = readPackageName(reader);
-    final dependency = VendoredDependency(
+  }) {
+    checkEntry(
       package: package,
-      source: Source._read(reader),
-      languageVersion: LanguageVersion._read(reader),
-      importRewrites: reader.stringMap('import_rewrites'),
-      include: reader.globList('include') ?? defaultInclude,
-      patches: readPatches(reader),
+      hosted: hosted,
+      git: git,
+      include: include,
+      patches: patches,
     );
-    reader.done();
-    return dependency;
+    _checkRewrites(importRewrites, package);
   }
 
-  Map<String, Object?> toJson() => {
-    'package': package,
-    ...source.toJson(),
-    if (languageVersion is! InheritLanguageVersion)
-      'language_version': languageVersion.toJson(),
-    'import_rewrites': importRewrites,
-    'include': include,
-    'patches': patches,
-  };
+  factory VendoredDependency.fromJson(Map json) =>
+      _$VendoredDependencyFromJson(json);
+
+  /// Where the package is fetched from.
+  Source get source => hosted ?? git!;
+
+  Map<String, Object?> toJson() => _$VendoredDependencyToJson(this);
 }
 
 /// Where a vendored package is fetched from.
 sealed class Source {
   const Source();
 
-  factory Source._read(YamlReader reader) {
-    final version = reader.scalarText('version');
-    final hosted = reader.string('hosted');
-    final git = reader.map('git');
-    if ((version == null) == (git == null)) {
-      throw SourceSpanFormatException(
-        'Exactly one of "version" and "git" must be given',
-        reader.span,
-      );
-    }
-    if (git != null) {
-      if (hosted != null) {
-        throw SourceSpanFormatException(
-          '"hosted" cannot be combined with "git"',
-          reader.spanOf('hosted'),
-        );
-      }
-      final source = GitSource(
-        git.requiredString('url'),
-        ref: git.string('ref'),
-        path: git.string('path') ?? '.',
-      );
-      git.done();
-      return source;
-    }
-    try {
-      return HostedSource(
-        Version.parse(version!),
-        hostedUrl: hosted == null ? null : parseHostedUrl(hosted),
-      );
-    } on FormatException catch (e) {
-      throw SourceSpanFormatException(
-        e.message,
-        reader.spanOf(hosted == null ? 'version' : 'hosted'),
-      );
-    }
-  }
-
-  /// The keys describing this source in an entry of `vendor.yaml`.
+  /// The keys of this source in an entry of `vendor.yaml`.
   Map<String, Object?> toJson();
 }
 
 /// A version of a package in a package repository such as pub.dev.
+@JsonSerializable(disallowUnrecognizedKeys: true)
+@VersionConverter()
 final class HostedSource extends Source {
   final Version version;
 
   /// URL of the package repository, or `null` to use `PUB_HOSTED_URL`.
-  final Uri? hostedUrl;
+  final Uri? url;
 
-  const HostedSource(this.version, {this.hostedUrl});
+  /// Creates a source.
+  ///
+  /// Throws if [url] is not an `http` or `https` URL.
+  HostedSource(this.version, {this.url}) {
+    if (url != null && !isHostedUrl(url!)) {
+      throw ArgumentError.value(
+        url,
+        'url',
+        '"$url" must be an http:// or https:// URL',
+      );
+    }
+  }
+
+  factory HostedSource.fromJson(Map json) => _$HostedSourceFromJson(json);
 
   @override
-  Map<String, Object?> toJson() => {
-    'version': version.toString(),
-    if (hostedUrl != null) 'hosted': hostedUrl.toString(),
-  };
+  Map<String, Object?> toJson() => _$HostedSourceToJson(this);
 }
 
 /// A package in a git repository.
+@JsonSerializable(disallowUnrecognizedKeys: true)
 final class GitSource extends Source {
   /// URL of the repository, anything that `git fetch` accepts.
   ///
@@ -312,21 +321,21 @@ final class GitSource extends Source {
 
   const GitSource(this.url, {this.ref, this.path = '.'});
 
+  factory GitSource.fromJson(Map json) => _$GitSourceFromJson(json);
+
   @override
-  Map<String, Object?> toJson() => {
-    'git': {'url': url, 'ref': ?ref, 'path': path},
-  };
+  Map<String, Object?> toJson() => _$GitSourceToJson(this);
 }
 
-/// Parses the URL of a package repository.
-///
-/// Throws [FormatException] if [url] is not an `http` or `https` URL.
-Uri parseHostedUrl(String url) {
-  final uri = Uri.parse(url);
-  if (!uri.isScheme('http') && !uri.isScheme('https')) {
-    throw FormatException('"$url" must be an http:// or https:// URL');
-  }
-  return uri;
+/// Reads and writes a [Version] as a string.
+final class VersionConverter implements JsonConverter<Version, String> {
+  const VersionConverter();
+
+  @override
+  Version fromJson(String json) => Version.parse(json);
+
+  @override
+  String toJson(Version object) => object.toString();
 }
 
 /// The `language_version` of an entry in `vendor.yaml`.
@@ -334,49 +343,52 @@ Uri parseHostedUrl(String url) {
 /// This decides which `// @dart=` marker the vendored libraries and their
 /// parts get.
 sealed class LanguageVersion {
+  /// No marker is written: the code has the language version of the root
+  /// package.
+  static const inherit = InheritLanguageVersion._();
+
+  /// Every library and part gets a marker for the language version that the
+  /// vendored package has according to its own `pubspec.yaml`.
+  static const upstream = UpstreamLanguageVersion._();
+
   const LanguageVersion();
 
-  /// Parses `inherit`, `upstream` or a version of the form `X.Y`.
+  /// Parses the string `inherit`, `upstream` or a version of the form `X.Y`.
   ///
-  /// Throws [FormatException] if [value] is neither.
-  factory LanguageVersion.parse(String value) {
-    if (value == 'inherit') {
-      return const InheritLanguageVersion();
+  /// Throws [FormatException] if [json] is anything else, such as a number:
+  /// YAML reads `3.10` without quotes as the number 3.1.
+  factory LanguageVersion.fromJson(Object? json) {
+    if (json == 'inherit') {
+      return inherit;
     }
-    if (value == 'upstream') {
-      return const UpstreamLanguageVersion();
+    if (json == 'upstream') {
+      return upstream;
     }
-    final match = RegExp(r'^(\d+)\.(\d+)$').firstMatch(value);
-    if (match == null) {
-      throw FormatException(
-        'language_version must be "inherit", "upstream" or of the form X.Y',
-      );
+    final parts = json is String ? json.split('.') : const <String>[];
+    if (parts.length == 2 && parts.every(_digits.hasMatch)) {
+      final major = int.tryParse(parts[0]);
+      final minor = int.tryParse(parts[1]);
+      if (major != null && minor != null) {
+        return ExactLanguageVersion(major, minor);
+      }
     }
-    return ExactLanguageVersion(int.parse(match[1]!), int.parse(match[2]!));
-  }
-
-  factory LanguageVersion._read(YamlReader reader) {
-    final value = reader.scalarText('language_version');
-    if (value == null) {
-      return const InheritLanguageVersion();
-    }
-    try {
-      return LanguageVersion.parse(value);
-    } on FormatException catch (e) {
-      throw SourceSpanFormatException(
-        e.message,
-        reader.spanOf('language_version'),
-      );
-    }
+    throw FormatException(
+      'language_version must be "inherit", "upstream" or a version in quotes '
+      'such as "3.5"',
+    );
   }
 
   String toJson();
 }
 
-/// No marker is written: the code has the language version of the root
-/// package.
+/// The value of `language_version` for [version], `null` to leave the key
+/// out.
+String? languageVersionToJson(LanguageVersion version) =>
+    version == LanguageVersion.inherit ? null : version.toJson();
+
+/// The type of [LanguageVersion.inherit].
 final class InheritLanguageVersion extends LanguageVersion {
-  const InheritLanguageVersion();
+  const InheritLanguageVersion._();
 
   @override
   String toJson() => 'inherit';
@@ -394,10 +406,9 @@ final class ExactLanguageVersion extends LanguageVersion {
   String toJson() => '$major.$minor';
 }
 
-/// Every library and part gets a marker for the language version that the
-/// vendored package has according to its own `pubspec.yaml`.
+/// The type of [LanguageVersion.upstream].
 final class UpstreamLanguageVersion extends LanguageVersion {
-  const UpstreamLanguageVersion();
+  const UpstreamLanguageVersion._();
 
   @override
   String toJson() => 'upstream';

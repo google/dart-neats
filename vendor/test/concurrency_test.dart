@@ -35,9 +35,9 @@ void main() {
   Map<String, String> checkedIn() => {
     for (final file in [
       File(d.path('app/vendor.lock')),
-      ...Directory(
-        d.path('app/lib'),
-      ).listSync(recursive: true).whereType<File>(),
+      ...Directory(d.path('app/lib'))
+          .listSync(recursive: true)
+          .whereType<File>(),
     ])
       file.path: file.readAsStringSync(),
   };
@@ -55,10 +55,12 @@ void main() {
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
   bar:
     package: bar
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 ''',
     ).create();
     check((await project.run(['sync'])).exitCode).equals(0);
@@ -100,9 +102,8 @@ vendored_dependencies:
     await check(locked).completes((it) => it.equals('locked'));
     // What `git` leaves behind when it is killed.
     for (final lock in ['index.lock', 'config.lock']) {
-      File(
-        d.path('app/.dart_tool/vendor/cache/foo/.git/$lock'),
-      ).writeAsStringSync('');
+      File(d.path('app/.dart_tool/vendor/cache/foo/.git/$lock'))
+          .writeAsStringSync('');
     }
 
     // The command waits for the lock, and gets it when the holder is gone.

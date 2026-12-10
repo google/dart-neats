@@ -34,12 +34,10 @@ void main() {
     final app = p.join(d.sandbox, 'app');
     check(ctx.root).equals(app);
     check(ctx.resolve('lib/a.dart')).equals(p.join(app, 'lib', 'a.dart'));
-    check(
-      ctx.vendoredFolder('foo'),
-    ).equals(p.join(app, 'lib', 'src', 'third_party', 'foo'));
-    check(
-      ctx.cacheFolder('foo'),
-    ).equals(p.join(app, '.dart_tool', 'vendor', 'cache', 'foo'));
+    check(ctx.vendoredFolder('foo'))
+        .equals(p.join(app, 'lib', 'src', 'third_party', 'foo'));
+    check(ctx.cacheFolder('foo'))
+        .equals(p.join(app, '.dart_tool', 'vendor', 'cache', 'foo'));
   });
 
   test('withTempFolder() deletes the folder afterwards', () async {
@@ -47,9 +45,8 @@ void main() {
     final result = await project.context.withTempFolder((f) async {
       folder = f;
       check(Directory(f).existsSync()).isTrue();
-      check(
-        p.dirname(f),
-      ).equals(p.join(d.sandbox, 'app', '.dart_tool', 'vendor'));
+      check(p.dirname(f))
+          .equals(p.join(d.sandbox, 'app', '.dart_tool', 'vendor'));
       check(p.basename(f)).startsWith('git.tmp.');
       File(p.join(f, 'file.txt')).writeAsStringSync('x');
       return 42;

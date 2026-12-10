@@ -15,7 +15,11 @@
 import 'dart:convert' show JsonEncoder, jsonDecode;
 import 'dart:io' show File;
 
+import 'package:json_annotation/json_annotation.dart';
+
 import 'context.dart';
+
+part 'operation.g.dart';
 
 /// A command that stopped on a conflict and is waiting for `vendor continue`
 /// or `vendor abort`.
@@ -23,6 +27,7 @@ import 'context.dart';
 /// The state is kept in `.dart_tool/vendor/operation.json`. The vendored
 /// folder of [name] holds the files of the stack built so far, with conflict
 /// markers from applying the patch [conflict].
+@JsonSerializable()
 final class Operation {
   /// The command that stopped, `sync` or `push`.
   final String command;
@@ -60,27 +65,10 @@ final class Operation {
     required this.remaining,
   });
 
-  factory Operation.fromJson(Map<String, Object?> json) => Operation(
-    command: json['command'] as String,
-    name: json['name'] as String,
-    locked: json['locked'] as Map<String, Object?>,
-    tip: json['tip'] as String,
-    applied: (json['applied'] as List<Object?>).cast(),
-    conflict: json['conflict'] as String,
-    files: (json['files'] as List<Object?>).cast(),
-    remaining: (json['remaining'] as List<Object?>).cast(),
-  );
+  factory Operation.fromJson(Map<String, Object?> json) =>
+      _$OperationFromJson(json);
 
-  Map<String, Object?> toJson() => {
-    'command': command,
-    'name': name,
-    'locked': locked,
-    'tip': tip,
-    'applied': applied,
-    'conflict': conflict,
-    'files': files,
-    'remaining': remaining,
-  };
+  Map<String, Object?> toJson() => _$OperationToJson(this);
 
   static File _file(VendorContext ctx) =>
       File(ctx.resolve('.dart_tool/vendor/operation.json'));

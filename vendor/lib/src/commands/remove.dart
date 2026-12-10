@@ -74,9 +74,9 @@ Future<RemoveResult> remove(
       !pubspec.dependencies.containsKey(package) &&
       !pubspec.devDependencies.containsKey(package)) {
     final descriptor = switch (dependency.source) {
-      HostedSource(:final version, hostedUrl: null) => '$package:^$version',
-      HostedSource(:final version, :final hostedUrl?) =>
-        '$package:${jsonEncode({'hosted': '$hostedUrl', 'version': '^$version'})}',
+      HostedSource(:final version, url: null) => '$package:^$version',
+      HostedSource(:final version, :final url?) =>
+        '$package:${jsonEncode({'hosted': '$url', 'version': '^$version'})}',
       GitSource(:final url, :final ref, :final path) =>
         '$package:${jsonEncode({
           'git': {'url': url, 'ref': ?ref, 'path': path},

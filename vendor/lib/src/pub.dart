@@ -55,11 +55,13 @@ extension PubCommands on VendorContext {
       'packages': final List<Object?> packages,
     }) {
       for (final entry in packages) {
-        if (entry case {
-          'name': final String name,
-          'version': final String version,
-          'source': 'hosted',
-        } when name == package) {
+        if (entry
+            case {
+              'name': final String name,
+              'version': final String version,
+              'source': 'hosted',
+            }
+            when name == package) {
           return Version.parse(version);
         }
       }
@@ -153,10 +155,8 @@ extension PubCommands on VendorContext {
   /// Returns the new constraint, or `null` when the upper bound does not allow
   /// [sdk]. The file is left alone then.
   String? raiseSdkConstraint(VersionConstraint current, Version sdk) {
-    if (current case VersionRange(
-      :final max?,
-      :final includeMax,
-    ) when sdk > max || (sdk == max && !includeMax)) {
+    if (current case VersionRange(:final max?, :final includeMax)
+        when sdk > max || (sdk == max && !includeMax)) {
       return null;
     }
     final caret = VersionConstraint.compatibleWith(sdk) as VersionRange;

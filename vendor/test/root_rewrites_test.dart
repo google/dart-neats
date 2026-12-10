@@ -67,9 +67,8 @@ import '../lib/src/third_party/bar/lib/src/x.dart';
   });
 
   test('a new rewrite is applied outside vendored folders', () async {
-    check(
-      rewrite(desired: {'foo': 'foo'}),
-    ).deepEquals(['lib/myapp.dart', 'lib/src/third_party/copied/c.dart']);
+    check(rewrite(desired: {'foo': 'foo'}))
+        .deepEquals(['lib/myapp.dart', 'lib/src/third_party/copied/c.dart']);
     await d.dir('app/lib', [
       d.file('myapp.dart', '''
 import 'package:myapp/src/third_party/foo/lib/foo.dart';
@@ -98,16 +97,14 @@ import 'src/third_party/bar/lib/bar.dart';
       ..."import 'package:foo/foo.dart';\n".codeUnits,
     ];
     await d.dir('app/test/fixtures', [d.file('latin1.dart', latin1)]).create();
-    check(
-      rewrite(desired: {'foo': 'foo'}),
-    ).deepEquals(['lib/myapp.dart', 'lib/src/third_party/copied/c.dart']);
+    check(rewrite(desired: {'foo': 'foo'}))
+        .deepEquals(['lib/myapp.dart', 'lib/src/third_party/copied/c.dart']);
     await d.file('app/test/fixtures/latin1.dart', latin1).validate();
   });
 
   test('a removed rewrite is reversed, also for relative imports', () async {
-    check(
-      rewrite(applied: {'bar': 'bar'}),
-    ).deepEquals(['lib/myapp.dart', 'test/a_test.dart']);
+    check(rewrite(applied: {'bar': 'bar'}))
+        .deepEquals(['lib/myapp.dart', 'test/a_test.dart']);
     await d.dir('app', [
       d.file('lib/myapp.dart', '''
 import 'package:foo/foo.dart';
@@ -122,9 +119,8 @@ import 'package:bar/src/x.dart';
   });
 
   test('a rewrite with a new target is moved', () async {
-    check(
-      rewrite(applied: {'bar': 'bar'}, desired: {'bar': 'foo'}),
-    ).deepEquals(['lib/myapp.dart', 'test/a_test.dart']);
+    check(rewrite(applied: {'bar': 'bar'}, desired: {'bar': 'foo'}))
+        .deepEquals(['lib/myapp.dart', 'test/a_test.dart']);
     await d.file('app/lib/myapp.dart', '''
 import 'package:foo/foo.dart';
 import 'package:bar/bar.dart';
@@ -133,13 +129,12 @@ import 'package:myapp/src/third_party/foo/lib/bar.dart';
   });
 
   test('rewrites are added and removed in one pass', () async {
-    check(rewrite(applied: {'bar': 'bar'}, desired: {'foo': 'foo'})).deepEquals(
-      [
-        'lib/myapp.dart',
-        'lib/src/third_party/copied/c.dart',
-        'test/a_test.dart',
-      ],
-    );
+    check(rewrite(applied: {'bar': 'bar'}, desired: {'foo': 'foo'}))
+        .deepEquals([
+          'lib/myapp.dart',
+          'lib/src/third_party/copied/c.dart',
+          'test/a_test.dart',
+        ]);
     await d.file('app/lib/myapp.dart', '''
 import 'package:myapp/src/third_party/foo/lib/foo.dart';
 import 'package:bar/bar.dart';

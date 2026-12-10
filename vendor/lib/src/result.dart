@@ -12,22 +12,28 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'package:json_annotation/json_annotation.dart';
+
 import 'git.dart' show FileChange;
 
 export 'git.dart' show FileChange, FileChangeKind;
+
+part 'result.g.dart';
 
 /// Outcome of a command, printed as JSON when `--json` is given.
 sealed class Result {
   const Result();
 
   /// Parses the output of [toJson].
+  ///
+  /// Throws [FormatException] if the `result` of [json] is not known.
   factory Result.fromJson(Map<String, Object?> json) =>
       switch (json['result']) {
         'sync' => SyncResult.fromJson(json),
         'verify' => VerifyResult.fromJson(json),
         'status' => StatusResult.fromJson(json),
         'patch' => PatchResult.fromJson(json),
-        'patch_list' => PatchListResult.fromJson(json),
+        'patch-list' => PatchListResult.fromJson(json),
         'abort' => AbortResult.fromJson(json),
         'add' => AddResult.fromJson(json),
         'remove' => RemoveResult.fromJson(json),
@@ -38,6 +44,7 @@ sealed class Result {
 }
 
 /// Outcome of `vendor sync`.
+@JsonSerializable()
 final class SyncResult extends Result {
   /// What happened to each vendored package.
   final List<PackageChange> packages;
@@ -57,21 +64,13 @@ final class SyncResult extends Result {
     this.conflict,
   });
 
-  factory SyncResult.fromJson(Map<String, Object?> json) => SyncResult(
-    packages: [
-      for (final package in json['packages'] as List<Object?>)
-        PackageChange.fromJson(package as Map<String, Object?>),
-    ],
-    rewrittenFiles: (json['rewritten_files'] as List<Object?>).cast(),
-    conflict: Conflict.fromJsonOrNull(json['conflict']),
-  );
+  factory SyncResult.fromJson(Map<String, Object?> json) =>
+      _$SyncResultFromJson(json);
 
   @override
   Map<String, Object?> toJson() => {
     'result': 'sync',
-    'packages': [for (final package in packages) package.toJson()],
-    'rewritten_files': rewrittenFiles,
-    'conflict': conflict?.toJson(),
+    ..._$SyncResultToJson(this),
   };
 }
 
@@ -79,40 +78,25 @@ final class SyncResult extends Result {
 ///
 /// The folder holds the files with conflict markers until the conflict is
 /// resolved and `vendor continue` runs, or `vendor abort` restores it.
-final class Conflict {
+@JsonSerializable()
+final class const Conflict({
   /// Name of the vendored folder.
-  final String name;
+  required final String name,
 
   /// Name of the patch.
-  final String patch;
+  required final String patch,
 
   /// Files with conflicts, relative to the vendored folder.
-  final List<String> files;
+  required final List<String> files,
+}) {
+  factory Conflict.fromJson(Map<String, Object?> json) =>
+      _$ConflictFromJson(json);
 
-  const Conflict({
-    required this.name,
-    required this.patch,
-    required this.files,
-  });
-
-  factory Conflict.fromJson(Map<String, Object?> json) => Conflict(
-    name: json['name'] as String,
-    patch: json['patch'] as String,
-    files: (json['files'] as List<Object?>).cast(),
-  );
-
-  /// Parses the output of [toJson], or returns `null` for `null`.
-  static Conflict? fromJsonOrNull(Object? json) =>
-      json == null ? null : Conflict.fromJson(json as Map<String, Object?>);
-
-  Map<String, Object?> toJson() => {
-    'name': name,
-    'patch': patch,
-    'files': files,
-  };
+  Map<String, Object?> toJson() => _$ConflictToJson(this);
 }
 
 /// Outcome of the `vendor patch` commands.
+@JsonSerializable()
 final class PatchResult extends Result {
   /// Name of the vendored folder.
   final String name;
@@ -125,22 +109,18 @@ final class PatchResult extends Result {
 
   const PatchResult({required this.name, required this.applied, this.conflict});
 
-  factory PatchResult.fromJson(Map<String, Object?> json) => PatchResult(
-    name: json['name'] as String,
-    applied: (json['applied'] as List<Object?>).cast(),
-    conflict: Conflict.fromJsonOrNull(json['conflict']),
-  );
+  factory PatchResult.fromJson(Map<String, Object?> json) =>
+      _$PatchResultFromJson(json);
 
   @override
   Map<String, Object?> toJson() => {
     'result': 'patch',
-    'name': name,
-    'applied': applied,
-    'conflict': conflict?.toJson(),
+    ..._$PatchResultToJson(this),
   };
 }
 
 /// Outcome of `vendor patch list`.
+@JsonSerializable()
 final class PatchListResult extends Result {
   /// Name of the vendored folder.
   final String name;
@@ -151,50 +131,30 @@ final class PatchListResult extends Result {
   const PatchListResult({required this.name, required this.patches});
 
   factory PatchListResult.fromJson(Map<String, Object?> json) =>
-      PatchListResult(
-        name: json['name'] as String,
-        patches: [
-          for (final patch in json['patches'] as List<Object?>)
-            ListedPatch.fromJson(patch as Map<String, Object?>),
-        ],
-      );
+      _$PatchListResultFromJson(json);
 
   @override
   Map<String, Object?> toJson() => {
-    'result': 'patch_list',
-    'name': name,
-    'patches': [for (final patch in patches) patch.toJson()],
+    'result': 'patch-list',
+    ..._$PatchListResultToJson(this),
   };
 }
 
 /// A patch of a vendored folder, part of [PatchListResult] and
 /// [PackageStatus].
-final class ListedPatch {
+@JsonSerializable()
+final class const ListedPatch({
   /// Name of the patch.
-  final String slug;
-
-  final PatchState state;
+  required final String slug,
+  required final PatchState state,
 
   /// First line of the description in the patch file, empty if it has none.
-  final String summary;
+  required final String summary,
+}) {
+  factory ListedPatch.fromJson(Map<String, Object?> json) =>
+      _$ListedPatchFromJson(json);
 
-  const ListedPatch({
-    required this.slug,
-    required this.state,
-    required this.summary,
-  });
-
-  factory ListedPatch.fromJson(Map<String, Object?> json) => ListedPatch(
-    slug: json['slug'] as String,
-    state: PatchState.fromJson(json['state'] as String),
-    summary: json['summary'] as String,
-  );
-
-  Map<String, Object?> toJson() => {
-    'slug': slug,
-    'state': state.toJson(),
-    'summary': summary,
-  };
+  Map<String, Object?> toJson() => _$ListedPatchToJson(this);
 }
 
 /// Whether a patch is part of what a vendored folder holds.
@@ -205,14 +165,11 @@ enum PatchState {
   /// `vendor continue` or `vendor abort`.
   conflict,
 
-  unapplied;
-
-  static PatchState fromJson(String json) => values.byName(json);
-
-  String toJson() => name;
+  unapplied,
 }
 
 /// Outcome of `vendor abort`.
+@JsonSerializable()
 final class AbortResult extends Result {
   /// Name of the vendored folder that was restored.
   final String name;
@@ -220,10 +177,13 @@ final class AbortResult extends Result {
   const AbortResult(this.name);
 
   factory AbortResult.fromJson(Map<String, Object?> json) =>
-      AbortResult(json['name'] as String);
+      _$AbortResultFromJson(json);
 
   @override
-  Map<String, Object?> toJson() => {'result': 'abort', 'name': name};
+  Map<String, Object?> toJson() => {
+    'result': 'abort',
+    ..._$AbortResultToJson(this),
+  };
 }
 
 /// What `vendor sync` did to the folder of a vendored package.
@@ -233,6 +193,9 @@ sealed class PackageChange {
 
   const PackageChange(this.name);
 
+  /// Parses the output of [toJson].
+  ///
+  /// Throws [FormatException] if the `change` of [json] is not known.
   factory PackageChange.fromJson(Map<String, Object?> json) {
     final name = json['name'] as String;
     return switch (json['change']) {
@@ -276,25 +239,25 @@ final class PackageUnchanged extends PackageChange {
 }
 
 /// Outcome of `vendor verify`.
+@JsonSerializable()
 final class VerifyResult extends Result {
   /// Reasons why the vendored packages are not what `vendor.yaml` asks for.
   final List<Problem> problems;
 
   const VerifyResult(this.problems);
 
-  factory VerifyResult.fromJson(Map<String, Object?> json) => VerifyResult([
-    for (final problem in json['problems'] as List<Object?>)
-      Problem.fromJson(problem as Map<String, Object?>),
-  ]);
+  factory VerifyResult.fromJson(Map<String, Object?> json) =>
+      _$VerifyResultFromJson(json);
 
   @override
   Map<String, Object?> toJson() => {
     'result': 'verify',
-    'problems': [for (final problem in problems) problem.toJson()],
+    ..._$VerifyResultToJson(this),
   };
 }
 
 /// Outcome of `vendor add`.
+@JsonSerializable()
 final class AddResult extends Result {
   /// Name of the vendored folder.
   final String name;
@@ -324,28 +287,18 @@ final class AddResult extends Result {
     required this.rewrittenFiles,
   });
 
-  factory AddResult.fromJson(Map<String, Object?> json) => AddResult(
-    name: json['name'] as String,
-    entry: json['entry'] as Map<String, Object?>,
-    addedDependencies: (json['added_dependencies'] as List<Object?>).cast(),
-    removedDependency: json['removed_dependency'] as bool,
-    sdkConstraint: json['sdk_constraint'] as String?,
-    rewrittenFiles: (json['rewritten_files'] as List<Object?>).cast(),
-  );
+  factory AddResult.fromJson(Map<String, Object?> json) =>
+      _$AddResultFromJson(json);
 
   @override
   Map<String, Object?> toJson() => {
     'result': 'add',
-    'name': name,
-    'entry': entry,
-    'added_dependencies': addedDependencies,
-    'removed_dependency': removedDependency,
-    'sdk_constraint': sdkConstraint,
-    'rewritten_files': rewrittenFiles,
+    ..._$AddResultToJson(this),
   };
 }
 
 /// Outcome of `vendor remove`.
+@JsonSerializable()
 final class RemoveResult extends Result {
   /// Name of the vendored folder that was removed.
   final String name;
@@ -370,53 +323,36 @@ final class RemoveResult extends Result {
     this.conflict,
   });
 
-  factory RemoveResult.fromJson(Map<String, Object?> json) => RemoveResult(
-    name: json['name'] as String,
-    addedDependency: json['added_dependency'] as String?,
-    rewrittenFiles: (json['rewritten_files'] as List<Object?>).cast(),
-    conflict: Conflict.fromJsonOrNull(json['conflict']),
-  );
+  factory RemoveResult.fromJson(Map<String, Object?> json) =>
+      _$RemoveResultFromJson(json);
 
   @override
   Map<String, Object?> toJson() => {
     'result': 'remove',
-    'name': name,
-    'added_dependency': addedDependency,
-    'rewritten_files': rewrittenFiles,
-    'conflict': conflict?.toJson(),
+    ..._$RemoveResultToJson(this),
   };
 }
 
 /// A reason why `vendor verify` fails.
-final class Problem {
-  /// Name of the vendored folder concerned, or `null` for the root package.
-  final String? name;
+@JsonSerializable()
+final class const Problem(
+  final String message, {
 
-  final String message;
+  /// Name of the vendored folder concerned, or `null` for the root package.
+  final String? name,
 
   /// Files that differ from what they should be, relative to the vendored
   /// folder.
-  final List<FileChange> files;
+  final List<FileChange> files = const [],
+}) {
+  factory Problem.fromJson(Map<String, Object?> json) =>
+      _$ProblemFromJson(json);
 
-  const Problem(this.message, {this.name, this.files = const []});
-
-  factory Problem.fromJson(Map<String, Object?> json) => Problem(
-    json['message'] as String,
-    name: json['name'] as String?,
-    files: [
-      for (final file in json['files'] as List<Object?>)
-        FileChange.fromJson(file as Map<String, Object?>),
-    ],
-  );
-
-  Map<String, Object?> toJson() => {
-    'name': name,
-    'message': message,
-    'files': [for (final file in files) file.toJson()],
-  };
+  Map<String, Object?> toJson() => _$ProblemToJson(this);
 }
 
 /// Outcome of `vendor status`.
+@JsonSerializable()
 final class StatusResult extends Result {
   final List<PackageStatus> packages;
 
@@ -426,24 +362,19 @@ final class StatusResult extends Result {
 
   const StatusResult({required this.packages, this.conflict});
 
-  factory StatusResult.fromJson(Map<String, Object?> json) => StatusResult(
-    packages: [
-      for (final package in json['packages'] as List<Object?>)
-        PackageStatus.fromJson(package as Map<String, Object?>),
-    ],
-    conflict: Conflict.fromJsonOrNull(json['conflict']),
-  );
+  factory StatusResult.fromJson(Map<String, Object?> json) =>
+      _$StatusResultFromJson(json);
 
   @override
   Map<String, Object?> toJson() => {
     'result': 'status',
-    'packages': [for (final package in packages) package.toJson()],
-    'conflict': conflict?.toJson(),
+    ..._$StatusResultToJson(this),
   };
 }
 
 /// How the entry of a vendored package in `vendor.yaml` relates to
 /// `vendor.lock`.
+@JsonEnum(fieldRename: FieldRename.kebab)
 enum PackageState {
   /// In `vendor.yaml` and not vendored yet.
   notVendored,
@@ -455,69 +386,34 @@ enum PackageState {
   upToDate,
 
   /// Vendored and no longer in `vendor.yaml`.
-  removed;
-
-  static PackageState fromJson(String json) => values.byName(json);
-
-  String toJson() => name;
+  removed,
 }
 
 /// The state of one vendored package, part of [StatusResult].
-final class PackageStatus {
+@JsonSerializable()
+final class const PackageStatus({
   /// Name of the vendored folder.
-  final String name;
+  required final String name,
 
   /// Name of the package.
-  final String package;
-
-  final PackageState state;
+  required final String package,
+  required final PackageState state,
 
   /// Files in the vendored folder with changes that are not in a patch.
-  final List<FileChange> editedFiles;
+  final List<FileChange> editedFiles = const [],
 
   /// The patches that `vendor.yaml` lists for the folder, in order.
-  final List<ListedPatch> patches;
+  final List<ListedPatch> patches = const [],
 
   /// Names of the patch files that `vendor.yaml` does not list.
-  final List<String> unlistedPatches;
+  final List<String> unlistedPatches = const [],
 
   /// Dependencies of the package that are neither rewritten to a vendored
   /// package nor dependencies of the root package.
-  final List<String> missingDependencies;
+  final List<String> missingDependencies = const [],
+}) {
+  factory PackageStatus.fromJson(Map<String, Object?> json) =>
+      _$PackageStatusFromJson(json);
 
-  const PackageStatus({
-    required this.name,
-    required this.package,
-    required this.state,
-    this.editedFiles = const [],
-    this.patches = const [],
-    this.unlistedPatches = const [],
-    this.missingDependencies = const [],
-  });
-
-  factory PackageStatus.fromJson(Map<String, Object?> json) => PackageStatus(
-    name: json['name'] as String,
-    package: json['package'] as String,
-    state: PackageState.fromJson(json['state'] as String),
-    editedFiles: [
-      for (final file in json['edited_files'] as List<Object?>)
-        FileChange.fromJson(file as Map<String, Object?>),
-    ],
-    patches: [
-      for (final patch in json['patches'] as List<Object?>)
-        ListedPatch.fromJson(patch as Map<String, Object?>),
-    ],
-    unlistedPatches: (json['unlisted_patches'] as List<Object?>).cast(),
-    missingDependencies: (json['missing_dependencies'] as List<Object?>).cast(),
-  );
-
-  Map<String, Object?> toJson() => {
-    'name': name,
-    'package': package,
-    'state': state.toJson(),
-    'edited_files': [for (final file in editedFiles) file.toJson()],
-    'patches': [for (final patch in patches) patch.toJson()],
-    'unlisted_patches': unlistedPatches,
-    'missing_dependencies': missingDependencies,
-  };
+  Map<String, Object?> toJson() => _$PackageStatusToJson(this);
 }

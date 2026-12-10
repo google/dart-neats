@@ -55,12 +55,10 @@ export 'src/a.dart' if (dart.library.io) 'package:myapp/src/third_party/foo/lib/
     check(
       rewriteDirectives("part 'package:foo/src/part.dart';\n", rewrite),
     ).equals("part 'package:myapp/src/third_party/foo/lib/src/part.dart';\n");
-    check(
-      rewriteDirectives("part of 'package:foo/foo.dart';\n", rewrite),
-    ).equals("part of 'package:myapp/src/third_party/foo/lib/foo.dart';\n");
-    check(
-      rewriteDirectives('part of foo.bar;\n', rewrite),
-    ).equals('part of foo.bar;\n');
+    check(rewriteDirectives("part of 'package:foo/foo.dart';\n", rewrite))
+        .equals("part of 'package:myapp/src/third_party/foo/lib/foo.dart';\n");
+    check(rewriteDirectives('part of foo.bar;\n', rewrite))
+        .equals('part of foo.bar;\n');
   });
 
   test('@docImport', () {
@@ -82,12 +80,10 @@ library;
   });
 
   test('quotes are kept', () {
-    check(
-      rewriteDirectives('import "package:foo/foo.dart";\n', rewrite),
-    ).equals('import "package:myapp/src/third_party/foo/lib/foo.dart";\n');
-    check(
-      rewriteDirectives("import r'package:foo/foo.dart';\n", rewrite),
-    ).equals("import 'package:myapp/src/third_party/foo/lib/foo.dart';\n");
+    check(rewriteDirectives('import "package:foo/foo.dart";\n', rewrite))
+        .equals('import "package:myapp/src/third_party/foo/lib/foo.dart";\n');
+    check(rewriteDirectives("import r'package:foo/foo.dart';\n", rewrite))
+        .equals("import 'package:myapp/src/third_party/foo/lib/foo.dart';\n");
   });
 
   test('strings outside directives are left alone', () {
@@ -170,25 +166,21 @@ E f(int x) => switch (x) { 0 => .a, _ => .b };
     });
 
     test('relative URIs from lib/', () {
-      check(
-        reverse('lib/myapp.dart')('src/third_party/foo/lib/foo.dart'),
-      ).equals('package:foo/foo.dart');
-      check(
-        reverse('lib/src/a/b.dart')('../third_party/foo/lib/src/x.dart'),
-      ).equals('package:foo/src/x.dart');
+      check(reverse('lib/myapp.dart')('src/third_party/foo/lib/foo.dart'))
+          .equals('package:foo/foo.dart');
+      check(reverse('lib/src/a/b.dart')('../third_party/foo/lib/src/x.dart'))
+          .equals('package:foo/src/x.dart');
       check(reverse('lib/myapp.dart')('src/other.dart')).isNull();
-      check(
-        reverse('lib/myapp.dart')('src/third_party/foobar/lib/foo.dart'),
-      ).isNull();
+      check(reverse('lib/myapp.dart')('src/third_party/foobar/lib/foo.dart'))
+          .isNull();
     });
 
     test('relative URIs from outside lib/', () {
       check(
         reverse('test/a_test.dart')('../lib/src/third_party/foo/lib/foo.dart'),
       ).equals('package:foo/foo.dart');
-      check(
-        reverse('test/a_test.dart')('src/third_party/foo/lib/foo.dart'),
-      ).isNull();
+      check(reverse('test/a_test.dart')('src/third_party/foo/lib/foo.dart'))
+          .isNull();
     });
   });
 
@@ -206,30 +198,24 @@ E f(int x) => switch (x) { 0 => .a, _ => .b };
     });
 
     test('a script tag stays on the first line', () {
-      check(
-        mark('#!/usr/bin/env dart\nvoid main() {}\n'),
-      ).equals('#!/usr/bin/env dart\n// @dart=3.4\n\nvoid main() {}\n');
+      check(mark('#!/usr/bin/env dart\nvoid main() {}\n'))
+          .equals('#!/usr/bin/env dart\n// @dart=3.4\n\nvoid main() {}\n');
     });
 
     test('an existing marker is replaced', () {
-      check(
-        mark('// Copyright\n// @dart = 2.12\nint x = 1;\n'),
-      ).equals('// Copyright\n// @dart=3.4\nint x = 1;\n');
-      check(
-        mark('// @dart=3.4\nint x = 1;\n'),
-      ).equals('// @dart=3.4\nint x = 1;\n');
+      check(mark('// Copyright\n// @dart = 2.12\nint x = 1;\n'))
+          .equals('// Copyright\n// @dart=3.4\nint x = 1;\n');
+      check(mark('// @dart=3.4\nint x = 1;\n'))
+          .equals('// @dart=3.4\nint x = 1;\n');
     });
 
     test('a part gets the marker of its library', () {
-      check(
-        mark("part 'a.g.dart';\n\nint x = 1;\n"),
-      ).equals("// @dart=3.4\n\npart 'a.g.dart';\n\nint x = 1;\n");
-      check(
-        mark("part of 'a.dart';\n\nint y = 2;\n"),
-      ).equals("// @dart=3.4\n\npart of 'a.dart';\n\nint y = 2;\n");
-      check(
-        mark("// @dart=2.12\npart of 'a.dart';\n"),
-      ).equals("// @dart=3.4\npart of 'a.dart';\n");
+      check(mark("part 'a.g.dart';\n\nint x = 1;\n"))
+          .equals("// @dart=3.4\n\npart 'a.g.dart';\n\nint x = 1;\n");
+      check(mark("part of 'a.dart';\n\nint y = 2;\n"))
+          .equals("// @dart=3.4\n\npart of 'a.dart';\n\nint y = 2;\n");
+      check(mark("// @dart=2.12\npart of 'a.dart';\n"))
+          .equals("// @dart=3.4\npart of 'a.dart';\n");
     });
 
     test('without language version markers are left alone', () {

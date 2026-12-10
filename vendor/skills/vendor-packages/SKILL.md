@@ -1,6 +1,9 @@
 ---
 name: vendor-packages
-description: Use when vendoring a Dart package into lib/src/third_party/ with package:vendor, patching vendored code, working on a patch in the middle of a patch stack, upgrading a vendored package and resolving patch conflicts, or un-vendoring; covers vendor.yaml, vendor.lock, the patch files and the `dart run vendor` commands.
+description: |-
+  Use when vendoring (copying/forking) a Dart package into lib/src/third_party/
+  with package:vendor, including how to rewrite imports and update, patch, and
+  work with vendored code. Covers `vendor.yaml` and `dart run vendor` commands.
 ---
 
 # Vendoring and patching packages with package:vendor
@@ -8,8 +11,7 @@ description: Use when vendoring a Dart package into lib/src/third_party/ with pa
 `package:vendor` copies a pure Dart package into
 `lib/src/third_party/<name>/` of the root package, rewrites imports to the
 copy, and keeps your changes to it as a stack of patch files. Run every command
-from the folder with `pubspec.yaml`, after `dart pub get`. `git` 2.32 or newer
-must be installed.
+from the folder with `pubspec.yaml`, after `dart pub get`.
 
 Not for packages with build hooks or native assets, Flutter plugins, or code
 that looks up its own `package:` URI at runtime.
@@ -51,7 +53,7 @@ package.
 
 ```console
 $ dart run vendor add pem            # version the root package resolves to, else latest
-$ dart run vendor add pem:2.0.6      # a given version
+$ dart run vendor add pem@2.0.6      # a given version
 $ dart run vendor add pem --git-url https://github.com/org/repo.git --git-ref main --git-path pkgs/pem
 $ dart run vendor add pem --name pem2 --no-rewrite   # second copy, keep package:pem from pub
 ```
@@ -80,7 +82,8 @@ vendored copy, add the rewrite to its entry in `vendor.yaml` and sync:
 vendored_dependencies:
   pem:
     package: pem
-    version: 2.0.6
+    hosted:
+      version: 2.0.6
     import_rewrites:
       petitparser: petitparser
 ```
@@ -95,7 +98,7 @@ vendored_dependencies:
    $ dart run vendor patch new pem fix-lowercase -m 'Accepts lowercase labels.'
    ```
 
-   The slug uses `a-z`, `0-9`, `-` and `_`. The patch is added to `patches` in
+   The slug uses `[a-z0-9_-]+`. The patch is added to `patches` in
    `vendor.yaml` after the last applied patch.
 3. To add to the last applied patch instead: edit, then
    `dart run vendor patch fixup pem`.
@@ -181,8 +184,9 @@ import_rewrites:            # root package: applied when added, reversed when re
 vendored_dependencies:
   pem:                      # folder name in lib/src/third_party/
     package: pem
-    version: 2.0.6          # or git: {url: ..., ref: ..., path: ...}
-    language_version: inherit   # inherit (default), upstream, or X.Y
+    hosted:                 # or git: {url: ..., ref: ..., path: ...}
+      version: 2.0.6
+    language_version: inherit   # inherit (default), upstream, or "X.Y"
     import_rewrites:        # applied inside the vendored folder
       petitparser: petitparser
     patches:                # applied in this order
@@ -191,8 +195,9 @@ vendored_dependencies:
 
 `language_version` decides the `// @dart=` marker of the vendored Dart files:
 `inherit` writes none, `upstream` uses the language version of the vendored
-package, `X.Y` uses that version. Use `upstream` when old code does not analyze
-at the language version of the root package; `vendor add` sets it by itself.
+package, `"X.Y"` uses that version. Use `upstream` when old code does not
+analyze at the language version of the root package; `vendor add` sets it by
+itself.
 
 After editing `vendor.yaml` by hand, run `dart run vendor sync`.
 

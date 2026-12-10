@@ -74,9 +74,8 @@ void main() {
       }, emptyFile: d.path('gitconfig')),
       d.path('scratch'),
     );
-    await check(
-      fetchGitCommit(project.context, configured, source),
-    ).completes((it) => it.equals(second));
+    await check(fetchGitCommit(project.context, configured, source))
+        .completes((it) => it.equals(second));
     await d.nothing('hooks/ran').validate();
   });
 
@@ -92,18 +91,15 @@ void main() {
     await check(fetch()).completes((it) => it.equals(second));
     await check(fetch(ref: 'main')).completes((it) => it.equals(second));
     await check(fetch(ref: 'feature')).completes((it) => it.equals(feature));
-    await check(
-      fetch(ref: 'refs/heads/feature'),
-    ).completes((it) => it.equals(feature));
+    await check(fetch(ref: 'refs/heads/feature'))
+        .completes((it) => it.equals(feature));
     await check(fetch(ref: 'v1')).completes((it) => it.equals(first));
     await check(fetch(ref: first)).completes((it) => it.equals(first));
-    await check(
-      fetch(ref: feature.substring(0, 10)),
-    ).completes((it) => it.equals(feature));
+    await check(fetch(ref: feature.substring(0, 10)))
+        .completes((it) => it.equals(feature));
     for (final commit in [first, second, feature]) {
-      await check(
-        repository.readFile(commit, 'a.txt'),
-      ).completes((it) => it.isNotNull());
+      await check(repository.readFile(commit, 'a.txt'))
+          .completes((it) => it.isNotNull());
     }
   });
 
@@ -115,9 +111,8 @@ void main() {
   test('a pinned commit is not fetched again', () async {
     await check(fetch(ref: 'main')).completes((it) => it.equals(second));
     Directory(upstream.path).deleteSync(recursive: true);
-    await check(
-      fetch(ref: 'main', commit: second),
-    ).completes((it) => it.equals(second));
+    await check(fetch(ref: 'main', commit: second))
+        .completes((it) => it.equals(second));
     await check(fetch(ref: 'main')).throws<VendorFailure>(
       (it) => it.message.contains('Unable to fetch main from'),
     );
@@ -125,16 +120,13 @@ void main() {
 
   test('a pinned commit is fetched after the branch has moved', () async {
     final third = await upstream.commit([d.file('a.txt', '3\n')]);
-    await check(
-      fetch(ref: 'main', commit: second),
-    ).completes((it) => it.equals(second));
-    await check(
-      repository.resolve('$third^{commit}'),
-    ).completes((it) => it.equals(third));
+    await check(fetch(ref: 'main', commit: second))
+        .completes((it) => it.equals(second));
+    await check(repository.resolve('$third^{commit}'))
+        .completes((it) => it.equals(third));
     // The pin wins over what the ref names now.
-    await check(
-      fetch(ref: 'main', commit: first),
-    ).completes((it) => it.equals(first));
+    await check(fetch(ref: 'main', commit: first))
+        .completes((it) => it.equals(first));
   });
 
   test('fails when the pinned commit is gone', () async {
@@ -275,9 +267,8 @@ void main() {
       const missing = 'symbolic link to a path that is not in the repository';
       const tooMany = 'symbolic link through more than 40 links';
       final (files, links) = await read();
-      check(
-        files.keys,
-      ).deepEquals(['lib/foo.dart', 'lib/src/a.dart', 'pubspec.yaml']);
+      check(files.keys)
+          .deepEquals(['lib/foo.dart', 'lib/src/a.dart', 'pubspec.yaml']);
       check(links).deepEquals({
         'lib/folder': folder,
         'lib/here': folder,

@@ -15,10 +15,13 @@
 import 'dart:convert' show LineSplitter;
 import 'dart:io' show Directory, File, Platform, ProcessException;
 
+import 'package:json_annotation/json_annotation.dart';
 import 'package:path/path.dart' as p;
 
 import 'exceptions.dart';
 import 'process.dart';
+
+part 'git.g.dart';
 
 /// Exception thrown when a `git` command fails.
 final class GitException implements Exception {
@@ -195,31 +198,19 @@ String gitPath(String path) =>
     Platform.isWindows ? path.replaceAll(r'\', '/') : path;
 
 /// How a file differs between two trees.
-enum FileChangeKind {
-  added,
-  modified,
-  deleted;
-
-  static FileChangeKind fromJson(String json) => values.byName(json);
-
-  String toJson() => name;
-}
+enum FileChangeKind { added, modified, deleted }
 
 /// A file that differs between two trees.
-final class FileChange {
+@JsonSerializable()
+final class FileChange(
   /// Path relative to the root of the trees, with `/` as separator.
-  final String path;
+  final String path,
+  final FileChangeKind kind,
+) {
+  factory FileChange.fromJson(Map<String, Object?> json) =>
+      _$FileChangeFromJson(json);
 
-  final FileChangeKind kind;
-
-  FileChange(this.path, this.kind);
-
-  factory FileChange.fromJson(Map<String, Object?> json) => FileChange(
-    json['path'] as String,
-    FileChangeKind.fromJson(json['kind'] as String),
-  );
-
-  Map<String, Object?> toJson() => {'path': path, 'kind': kind.toJson()};
+  Map<String, Object?> toJson() => _$FileChangeToJson(this);
 
   @override
   String toString() => '${kind.name} $path';

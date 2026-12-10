@@ -12,23 +12,28 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'dart:convert' show jsonEncode;
+import 'dart:collection' show SplayTreeMap;
 
+import 'package:checked_yaml/checked_yaml.dart' show checkedYamlDecode;
+import 'package:json_annotation/json_annotation.dart';
 import 'package:pub_semver/pub_semver.dart' show Version;
-import 'package:source_span/source_span.dart' show SourceSpanFormatException;
 import 'package:yaml/yaml.dart' show CollectionStyle;
 import 'package:yaml_edit/yaml_edit.dart' show YamlEditor, wrapAsYamlNode;
 
 import 'config.dart';
 import 'version.dart';
-import 'yaml_reader.dart';
+
+part 'lock.g.dart';
 
 /// What the vendored packages are, as recorded in `vendor.lock`.
 ///
 /// This is the configuration that was applied by the last successful command,
 /// with the source of every package pinned.
+@JsonSerializable(disallowUnrecognizedKeys: true)
+@VersionConverter()
 final class VendorLock {
   /// Version of `package:vendor` that wrote the file.
+  @JsonKey(required: true)
   final Version version;
 
   /// Name of the root package when the file was written.
@@ -39,42 +44,37 @@ final class VendorLock {
   /// Rewrites that have been applied to the root package.
   final Map<String, String> importRewrites;
 
-  /// Vendored packages by folder name in `lib/src/third_party/`.
+  /// Vendored packages by folder name in `lib/src/third_party/`, sorted by
+  /// name.
+  @JsonKey(name: 'vendored_dependencies')
   final Map<String, LockedDependency> dependencies;
 
+  /// Creates a lock, written by this version of `package:vendor` unless
+  /// [version] is given.
+  ///
+  /// Throws if a name in [dependencies] cannot be the name of a vendored
+  /// folder.
   VendorLock({
     Version? version,
     required this.rootPackage,
     this.importRewrites = const {},
-    this.dependencies = const {},
-  }) : version = version ?? Version.parse(packageVersion);
+    Map<String, LockedDependency> dependencies = const {},
+  }) : version = version ?? Version.parse(packageVersion),
+       dependencies = SplayTreeMap.of(dependencies) {
+    checkVendoredNames(dependencies.keys);
+  }
+
+  factory VendorLock.fromJson(Map json) => _$VendorLockFromJson(json);
 
   /// Parses the contents of a `vendor.lock` file.
   ///
-  /// Throws [FormatException] if [yaml] is not a valid lock file.
-  factory VendorLock.fromYaml(String yaml, {Uri? sourceUrl}) {
-    final reader = readYamlMap(yaml, sourceUrl: sourceUrl);
-    final entries = reader.map('vendored_dependencies');
-    final Version version;
-    try {
-      version = Version.parse(reader.requiredString('version'));
-    } on FormatException catch (e) {
-      throw SourceSpanFormatException(e.message, reader.spanOf('version'));
-    }
-    final dependencies = <String, LockedDependency>{};
-    for (final name in entries?.keys ?? const <String>[]) {
-      checkVendoredName(name, entries!.spanOf(name));
-      dependencies[name] = LockedDependency._read(entries.requiredMap(name));
-    }
-    final lock = VendorLock(
-      version: version,
-      rootPackage: reader.requiredString('root_package'),
-      importRewrites: reader.stringMap('import_rewrites'),
-      dependencies: dependencies,
-    );
-    reader.done();
-    return lock;
-  }
+  /// Throws `ParsedYamlException` if [yaml] is not a valid lock file.
+  factory VendorLock.fromYaml(String yaml, {Uri? sourceUrl}) =>
+      checkedYamlDecode(
+        yaml,
+        (json) => VendorLock.fromJson(json!),
+        sourceUrl: sourceUrl,
+      );
 
   /// Returns a copy with [name] set to [dependency], or removed when
   /// [dependency] is `null`.
@@ -99,15 +99,7 @@ final class VendorLock {
     dependencies: dependencies,
   );
 
-  Map<String, Object?> toJson() => {
-    'version': version.toString(),
-    'root_package': rootPackage,
-    'import_rewrites': importRewrites,
-    'vendored_dependencies': {
-      for (final name in dependencies.keys.toList()..sort())
-        name: dependencies[name]!.toJson(),
-    },
-  };
+  Map<String, Object?> toJson() => _$VendorLockToJson(this);
 
   /// The contents of the `vendor.lock` file.
   String toYaml() {
@@ -121,13 +113,20 @@ final class VendorLock {
 }
 
 /// A vendored package as recorded in `vendor.lock`.
+@JsonSerializable(disallowUnrecognizedKeys: true)
 final class LockedDependency {
   /// Name of the package.
   final String package;
 
-  /// The pinned source that the package was fetched from.
-  final LockedSource source;
+  /// The pinned archive that the package was fetched from, `null` when it
+  /// comes from [git].
+  final LockedHostedSource? hosted;
 
+  /// The pinned commit that the package was fetched from, `null` when it
+  /// comes from [hosted].
+  final LockedGitSource? git;
+
+  @JsonKey(toJson: languageVersionToJson)
   final LanguageVersion languageVersion;
   final Map<String, String> importRewrites;
   final List<String> include;
@@ -135,70 +134,67 @@ final class LockedDependency {
   /// Names of the patches that are applied to the vendored folder, in order.
   final List<String> patches;
 
+  /// Creates an entry.
+  ///
+  /// Throws if:
+  ///  * [package] is not a package name,
+  ///  * not exactly one of [hosted] and [git] is given,
+  ///  * one of [include] is not a glob pattern,
+  ///  * one of [patches] cannot be the name of a patch, or is listed more than
+  ///    once.
   LockedDependency({
     required this.package,
-    required this.source,
-    required this.languageVersion,
+    this.hosted,
+    this.git,
+    this.languageVersion = LanguageVersion.inherit,
     required this.importRewrites,
     required this.include,
     this.patches = const [],
-  });
+  }) {
+    checkEntry(
+      package: package,
+      hosted: hosted,
+      git: git,
+      include: include,
+      patches: patches,
+    );
+  }
 
   /// Pins [config] to [source], with [patches] applied.
   LockedDependency.pin(
     VendoredDependency config,
-    this.source, {
-    this.patches = const [],
-  }) : package = config.package,
-       languageVersion = config.languageVersion,
-       importRewrites = config.importRewrites,
-       include = config.include;
-
-  /// Returns a copy with [patches] applied.
-  LockedDependency withPatches(List<String> patches) => LockedDependency(
-    package: package,
-    source: source,
-    languageVersion: languageVersion,
-    importRewrites: importRewrites,
-    include: include,
-    patches: patches,
-  );
+    LockedSource source, {
+    List<String> patches = const [],
+  }) : this(
+         package: config.package,
+         hosted: source is LockedHostedSource ? source : null,
+         git: source is LockedGitSource ? source : null,
+         languageVersion: config.languageVersion,
+         importRewrites: config.importRewrites,
+         include: config.include,
+         patches: patches,
+       );
 
   /// Parses the output of [toJson].
   ///
-  /// Throws [FormatException] if [json] is not an entry of `vendor.lock`.
-  factory LockedDependency.fromJson(Map<String, Object?> json) =>
-      LockedDependency._read(readYamlMap(jsonEncode(json)));
+  /// Throws [CheckedFromJsonException] if [json] is not an entry of
+  /// `vendor.lock`.
+  factory LockedDependency.fromJson(Map json) =>
+      _$LockedDependencyFromJson(json);
 
-  factory LockedDependency._read(YamlReader reader) {
-    final LanguageVersion languageVersion;
-    try {
-      languageVersion = LanguageVersion.parse(
-        reader.scalarText('language_version') ?? 'inherit',
-      );
-    } on FormatException catch (e) {
-      throw SourceSpanFormatException(
-        e.message,
-        reader.spanOf('language_version'),
-      );
-    }
-    final dependency = LockedDependency(
-      package: readPackageName(reader),
-      source: LockedSource._read(reader),
-      languageVersion: languageVersion,
-      importRewrites: reader.stringMap('import_rewrites'),
-      include: reader.globList('include') ?? const [],
-      patches: readPatches(reader),
-    );
-    reader.done();
-    return dependency;
-  }
+  /// The pinned source that the package was fetched from.
+  LockedSource get source => hosted ?? git!;
+
+  /// Returns a copy with [patches] applied.
+  LockedDependency withPatches(List<String> patches) =>
+      LockedDependency.pin(config, source, patches: patches);
 
   /// The entry of `vendor.yaml` that this was created from, with the patches
   /// that are applied.
   VendoredDependency get config => VendoredDependency(
     package: package,
-    source: source.unpinned,
+    hosted: hosted?.unpinned,
+    git: git?.unpinned,
     languageVersion: languageVersion,
     importRewrites: importRewrites,
     include: include,
@@ -208,8 +204,9 @@ final class LockedDependency {
   /// Describes how [config] differs from what was applied.
   ///
   /// Returns an empty list when this is [config] with a pinned source and all
-  /// patches applied. Each difference is a phrase such as `version is 1.0.0 in
-  /// vendor.yaml and 0.9.0 in vendor.lock` or `patch fix-typo is not applied`.
+  /// patches applied. Each difference is a phrase such as `hosted.version is
+  /// 1.0.0 in vendor.yaml and 0.9.0 in vendor.lock` or `patch fix-typo is not
+  /// applied`.
   List<String> differences(VendoredDependency config) => [
     ..._baseDifferences(config),
     for (final slug in config.patches)
@@ -228,31 +225,33 @@ final class LockedDependency {
       _baseDifferences(config).isEmpty;
 
   List<String> _baseDifferences(VendoredDependency config) {
-    String describe(String what, Object? wanted, Object? applied) =>
-        '$what is $wanted in vendor.yaml and $applied in vendor.lock';
-    final wanted = config.toJson()..remove('patches');
-    final applied = this.config.toJson()..remove('patches');
+    final wanted = _baseKeys(config);
+    final applied = _baseKeys(this.config);
     // A repository URL is only part of the configuration when it is given.
-    if (config.source case HostedSource(hostedUrl: null)) {
-      applied.remove('hosted');
+    if (config.hosted?.url == null) {
+      applied.remove('hosted.url');
     }
     return [
       for (final key in {...wanted.keys, ...applied.keys})
         if (!_equals(wanted[key], applied[key]))
-          describe(key, wanted[key] ?? 'absent', applied[key] ?? 'absent'),
+          '$key is ${wanted[key] ?? 'absent'} in vendor.yaml and '
+              '${applied[key] ?? 'absent'} in vendor.lock',
     ];
   }
 
-  Map<String, Object?> toJson() => {
-    'package': package,
-    ...source.toJson(),
-    if (languageVersion is! InheritLanguageVersion)
-      'language_version': languageVersion.toJson(),
-    'import_rewrites': importRewrites,
-    'include': include,
-    'patches': patches,
-  };
+  Map<String, Object?> toJson() => _$LockedDependencyToJson(this);
 }
+
+/// The keys of [dependency] other than `patches`, with the keys of its source
+/// named by their path, such as `hosted.version`.
+Map<String, Object?> _baseKeys(VendoredDependency dependency) => {
+  for (final MapEntry(:key, :value) in dependency.toJson().entries)
+    if (key == 'hosted' || key == 'git')
+      for (final MapEntry(key: nested, :value) in (value as Map).entries)
+        '$key.$nested': value
+    else if (key != 'patches')
+      key: value,
+};
 
 /// Whether the JSON values [a] and [b] are equal.
 bool _equals(Object? a, Object? b) {
@@ -274,71 +273,51 @@ bool _equals(Object? a, Object? b) {
 sealed class LockedSource {
   const LockedSource();
 
-  factory LockedSource._read(YamlReader reader) {
-    final git = reader.map('git');
-    if (git != null) {
-      final source = LockedGitSource(
-        git.requiredString('url'),
-        ref: git.string('ref'),
-        path: git.requiredString('path'),
-        commit: git.requiredString('commit'),
-      );
-      git.done();
-      return source;
-    }
-    final Version version;
-    final Uri hostedUrl;
-    try {
-      version = Version.parse(reader.requiredString('version'));
-      hostedUrl = parseHostedUrl(reader.requiredString('hosted'));
-    } on SourceSpanFormatException {
-      rethrow;
-    } on FormatException catch (e) {
-      throw SourceSpanFormatException(e.message, reader.span);
-    }
-    return LockedHostedSource(
-      version,
-      hostedUrl: hostedUrl,
-      sha256: reader.requiredString('sha256'),
-    );
-  }
-
   /// The source without the pin, as it is written in `vendor.yaml`.
   Source get unpinned;
 
-  /// The keys describing this source in an entry of `vendor.lock`.
+  /// The keys of this source in an entry of `vendor.lock`.
   Map<String, Object?> toJson();
 }
 
 /// A version of a package in a package repository, pinned by the hash of its
 /// archive.
+@JsonSerializable(disallowUnrecognizedKeys: true)
+@VersionConverter()
 final class LockedHostedSource extends LockedSource {
   final Version version;
 
   /// URL of the package repository that the archive was fetched from.
-  final Uri hostedUrl;
+  final Uri url;
 
   /// SHA-256 of the archive as lowercase hexadecimal digits.
   final String sha256;
 
-  const LockedHostedSource(
-    this.version, {
-    required this.hostedUrl,
-    required this.sha256,
-  });
+  /// Creates a pinned source.
+  ///
+  /// Throws if [url] is not an `http` or `https` URL.
+  LockedHostedSource(this.version, {required this.url, required this.sha256}) {
+    if (!isHostedUrl(url)) {
+      throw ArgumentError.value(
+        url,
+        'url',
+        '"$url" must be an http:// or https:// URL',
+      );
+    }
+  }
+
+  factory LockedHostedSource.fromJson(Map json) =>
+      _$LockedHostedSourceFromJson(json);
 
   @override
-  Source get unpinned => HostedSource(version, hostedUrl: hostedUrl);
+  HostedSource get unpinned => HostedSource(version, url: url);
 
   @override
-  Map<String, Object?> toJson() => {
-    'version': version.toString(),
-    'hosted': hostedUrl.toString(),
-    'sha256': sha256,
-  };
+  Map<String, Object?> toJson() => _$LockedHostedSourceToJson(this);
 }
 
 /// A package in a git repository, pinned to a commit.
+@JsonSerializable(disallowUnrecognizedKeys: true)
 final class LockedGitSource extends LockedSource {
   final String url;
   final String? ref;
@@ -354,11 +333,11 @@ final class LockedGitSource extends LockedSource {
     required this.commit,
   });
 
-  @override
-  Source get unpinned => GitSource(url, ref: ref, path: path);
+  factory LockedGitSource.fromJson(Map json) => _$LockedGitSourceFromJson(json);
 
   @override
-  Map<String, Object?> toJson() => {
-    'git': {'url': url, 'ref': ?ref, 'path': path, 'commit': commit},
-  };
+  GitSource get unpinned => GitSource(url, ref: ref, path: path);
+
+  @override
+  Map<String, Object?> toJson() => _$LockedGitSourceToJson(this);
 }

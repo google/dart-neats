@@ -57,7 +57,7 @@ void main() {
         project.context,
         repository,
         package: 'foo',
-        source: HostedSource(Version.parse(version), hostedUrl: hostedUrl),
+        source: HostedSource(Version.parse(version), url: hostedUrl),
         pin: pin,
       );
 
@@ -66,16 +66,14 @@ void main() {
 
     final source = upstream.source as LockedHostedSource;
     check(source.version).equals(Version(1, 0, 0));
-    check(source.hostedUrl).equals(project.server.url);
+    check(source.url).equals(project.server.url);
     check(source.sha256).equals(project.server.archiveHash('foo', '1.0.0'));
     check(upstream.pubspec.name).equals('foo');
     check(upstream.pubspec.environment['sdk'].toString()).equals('^3.2.0');
-    await check(
-      repository.readFile(upstream.tree, 'lib/foo.dart'),
-    ).completes((it) => it.equals('// 1.0.0\n'));
-    check(
-      project.server.requests,
-    ).deepEquals(['api/packages/foo', 'archives/foo-1.0.0.tar.gz']);
+    await check(repository.readFile(upstream.tree, 'lib/foo.dart'))
+        .completes((it) => it.equals('// 1.0.0\n'));
+    check(project.server.requests)
+        .deepEquals(['api/packages/foo', 'archives/foo-1.0.0.tar.gz']);
   });
 
   test('does not fetch what the repository holds', () async {
@@ -105,9 +103,8 @@ void main() {
       hostedUrl: Uri.parse('${project.server.url}/'),
     );
     final again = await fetch('1.0.0', pin: first.source);
-    check(
-      (again.source as LockedHostedSource).hostedUrl,
-    ).equals(Uri.parse('${project.server.url}/'));
+    check((again.source as LockedHostedSource).url)
+        .equals(Uri.parse('${project.server.url}/'));
   });
 
   test('fails when the archive is not the pinned one', () async {
@@ -182,17 +179,15 @@ void main() {
         'has sha256 $served, but the repository lists ${pin.sha256}',
       ),
     );
-    await check(
-      other.resolve('refs/vendor/upstream'),
-    ).completes((it) => it.isNull());
+    await check(other.resolve('refs/vendor/upstream'))
+        .completes((it) => it.isNull());
   });
 
   test('pins the archive when the repository lists no hash', () async {
     project.server.provideHashes = false;
     final upstream = await fetch('1.0.0');
-    check(
-      (upstream.source as LockedHostedSource).sha256,
-    ).equals(project.server.archiveHash('foo', '1.0.0'));
+    check((upstream.source as LockedHostedSource).sha256)
+        .equals(project.server.archiveHash('foo', '1.0.0'));
 
     // The archive is downloaded again to compare it with the pin.
     project.server.replacedArchives['foo-1.0.0.tar.gz'] = project.server
@@ -253,19 +248,13 @@ void main() {
     test('fetches and pins a package in a folder of a repository', () async {
       final fetched = await fetchGit();
       final source = fetched.source as LockedGitSource;
-      check((
-        source.url,
-        source.ref,
-        source.path,
-        source.commit,
-      )).equals((upstream.path, 'main', 'pkgs/foo', commit));
+      check((source.url, source.ref, source.path, source.commit))
+          .equals((upstream.path, 'main', 'pkgs/foo', commit));
       check(fetched.pubspec.name).equals('foo');
-      await check(
-        repository.readFile(fetched.tree, 'lib/foo.dart'),
-      ).completes((it) => it.equals('// git\n'));
-      await check(
-        repository.readFile(fetched.tree, 'README.md'),
-      ).completes((it) => it.isNull());
+      await check(repository.readFile(fetched.tree, 'lib/foo.dart'))
+          .completes((it) => it.equals('// git\n'));
+      await check(repository.readFile(fetched.tree, 'README.md'))
+          .completes((it) => it.isNull());
     });
 
     test('the pin holds when the branch moves', () async {
@@ -280,9 +269,8 @@ void main() {
 
       final unpinned = await fetchGit();
       check(unpinned.tree).not((it) => it.equals(fetched.tree));
-      await check(
-        repository.readFile(unpinned.tree, 'lib/foo.dart'),
-      ).completes((it) => it.equals('// moved\n'));
+      await check(repository.readFile(unpinned.tree, 'lib/foo.dart'))
+          .completes((it) => it.equals('// moved\n'));
     });
 
     test('follows a symbolic link to the pubspec.yaml', () async {

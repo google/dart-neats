@@ -43,22 +43,19 @@ void main() {
   test('resolvedVersion()', () async {
     await app(dependencies: {'foo': '1.0.0'}).create();
     final ctx = project.context;
-    await check(
-      ctx.resolvedVersion('foo'),
-    ).completes((it) => it.equals(Version(1, 0, 0)));
+    await check(ctx.resolvedVersion('foo'))
+        .completes((it) => it.equals(Version(1, 0, 0)));
     // Transitive dependencies are resolved too.
-    await check(
-      ctx.resolvedVersion('bar'),
-    ).completes((it) => it.equals(Version(1, 2, 0)));
+    await check(ctx.resolvedVersion('bar'))
+        .completes((it) => it.equals(Version(1, 2, 0)));
     await check(ctx.resolvedVersion('missing')).completes((it) => it.isNull());
     await check(ctx.resolvedVersion('myapp')).completes((it) => it.isNull());
   });
 
   test('resolvedVersion() when the dependencies do not resolve', () async {
     await app(dependencies: {'missing': '^1.0.0'}).create();
-    await check(
-      project.context.resolvedVersion('foo'),
-    ).completes((it) => it.isNull());
+    await check(project.context.resolvedVersion('foo'))
+        .completes((it) => it.isNull());
   });
 
   test('pubAdd(), pubRemove() and pubGet()', () async {
@@ -164,9 +161,8 @@ environment:
     final ctx = project.context;
     await ctx.pubGet();
     await check(ctx.analysisErrors('lib/bad')).completes((it) => it.equals(2));
-    await check(
-      ctx.analysisErrors('lib/good.dart'),
-    ).completes((it) => it.equals(0));
+    await check(ctx.analysisErrors('lib/good.dart'))
+        .completes((it) => it.equals(0));
     await check(ctx.analysisErrors('.')).completes((it) => it.equals(2));
   });
 }

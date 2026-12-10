@@ -79,10 +79,9 @@ final class RootPackage {
         'in pubspec.yaml to ^$required.',
       );
     }
-    if (dependency.languageVersion case ExactLanguageVersion(
-      :final major,
-      :final minor,
-    ) when Version(major, minor, 0) > Version(sdk.major, sdk.minor, 0)) {
+    if (dependency.languageVersion
+        case ExactLanguageVersion(:final major, :final minor)
+        when Version(major, minor, 0) > Version(sdk.major, sdk.minor, 0)) {
       throw VendorFailure(
         ExitCode.config,
         'The language_version $major.$minor of $name is newer than the '

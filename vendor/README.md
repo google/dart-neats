@@ -51,7 +51,8 @@ vendored_dependencies:
   # Vendored into lib/src/third_party/http_methods/
   http_methods:
     package: http_methods
-    version: 1.1.1
+    hosted:
+      version: 1.1.1
     # Applied to the vendored folder in this order, the files are
     # lib/src/third_party/patch/http_methods-<slug>.patch
     patches:
@@ -124,7 +125,7 @@ and the patch files describe, and changes nothing.
 
 | Command | Does |
 |---------|------|
-| `add <package>[:<version>]` | Adds a package to `vendor.yaml`, updates `pubspec.yaml`, then syncs. Takes `--name`, `--git-url`, `--git-ref`, `--git-path` and `--no-rewrite`. |
+| `add <package>[@<version>]` | Adds a package to `vendor.yaml`, updates `pubspec.yaml`, then syncs. Takes `--name`, `--git-url`, `--git-ref`, `--git-path` and `--no-rewrite`. |
 | `remove <name>` | Removes a package from `vendor.yaml`, deletes its folder and patches, reverses the rewrites and adds the package back to `pubspec.yaml`, unless it is there already. |
 | `upgrade <name> [<version>]` | Changes the version, or moves a git source to the newest commit, then syncs. |
 | `sync` | Makes the vendored folders what `vendor.yaml` asks for. The default command. Never edits `pubspec.yaml`. |
@@ -147,10 +148,9 @@ Run them as `dart run vendor <command>`. All commands take `--json`.
 | `import_rewrites` | Map from package name to vendored folder name. Applied to the Dart files of your package when an entry is added, reversed when it is removed. Imports written later are left alone, so both copies can be used. |
 | `vendored_dependencies.<name>` | A package to vendor into `lib/src/third_party/<name>/`. |
 | `package` | Name of the package. |
-| `version` | Version to fetch from a package repository. |
-| `hosted` | URL of the package repository. Defaults to `PUB_HOSTED_URL`, or `https://pub.dev`. |
-| `git` | Instead of `version`: `url` of a git repository, with optional `ref` and `path`. |
-| `language_version` | `inherit`, `upstream` or a version such as `3.5`, see below. |
+| `hosted` | `version` to fetch from a package repository, with optional `url` of the repository, which defaults to `PUB_HOSTED_URL`, or `https://pub.dev`. |
+| `git` | Instead of `hosted`: `url` of a git repository, with optional `ref` and `path`. |
+| `language_version` | `inherit`, `upstream` or a version in quotes such as `"3.5"`, see below. |
 | `import_rewrites` | Rewrites applied inside the vendored folder, to use other vendored packages. |
 | `include` | Glob patterns for the files to copy. Defaults to `pubspec.yaml`, `README.md`, `LICENSE`, `CHANGELOG.md`, `lib/**` and `analysis_options.yaml`. |
 | `patches` | Names of the patches for the vendored folder, in the order they apply. |
@@ -191,7 +191,8 @@ Generally, `package:vendor` will:
 `language_version` has three values:
 
  * `inherit` language version from your root package.
- * `X.Y`, for example `3.5`, marks every library and part with `// @dart=3.5`.
+ * `"X.Y"`, for example `"3.5"`, marks every library and part with
+   `// @dart=3.5`.
  * `upstream` marks every library and part with the default language version of
    the vendored package.
 
@@ -209,9 +210,10 @@ import_rewrites:
 vendored_dependencies:
   http_methods:
     package: http_methods
-    version: 1.1.1
-    hosted: https://pub.dev
-    sha256: 6bccce8f1ec7b5d701e7921dca35e202d425b57e317ba1a37f2638590e29e566
+    hosted:
+      version: 1.1.1
+      url: https://pub.dev
+      sha256: 6bccce8f1ec7b5d701e7921dca35e202d425b57e317ba1a37f2638590e29e566
     import_rewrites: {}
     include:
       - pubspec.yaml

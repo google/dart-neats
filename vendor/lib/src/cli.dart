@@ -31,7 +31,7 @@ import 'commands/status.dart';
 import 'commands/sync.dart';
 import 'commands/upgrade.dart';
 import 'commands/verify.dart';
-import 'config.dart' show GitSource, parseHostedUrl;
+import 'config.dart' show GitSource, isHostedUrl;
 import 'context.dart';
 import 'exceptions.dart';
 import 'result.dart';
@@ -200,11 +200,14 @@ Uri _defaultHostedUrl() {
   if (url == null || url.isEmpty) {
     return Uri.https('pub.dev');
   }
-  try {
-    return parseHostedUrl(url);
-  } on FormatException catch (e) {
-    throw VendorFailure(ExitCode.config, 'PUB_HOSTED_URL: ${e.message}');
+  final uri = Uri.tryParse(url);
+  if (uri == null || !isHostedUrl(uri)) {
+    throw VendorFailure(
+      ExitCode.config,
+      'PUB_HOSTED_URL: "$url" must be an http:// or https:// URL',
+    );
   }
+  return uri;
 }
 
 final class _AddCommand extends _VendorCommand {
@@ -244,7 +247,7 @@ final class _AddCommand extends _VendorCommand {
 
   @override
   String get invocation =>
-      super.invocation.replaceFirst('[arguments]', '<package>[:<version>]');
+      super.invocation.replaceFirst('[arguments]', '<package>[@<version>]');
 
   @override
   String get description =>
@@ -259,7 +262,7 @@ final class _AddCommand extends _VendorCommand {
     if (arguments.rest.length != 1) {
       usageException('Expected one package.');
     }
-    final [package, ...version] = arguments.rest.single.split(':');
+    final [package, ...version] = arguments.rest.single.split('@');
     final gitUrl = arguments.option('git-url');
     if (gitUrl == null &&
         (arguments.wasParsed('git-ref') || arguments.wasParsed('git-path'))) {
@@ -270,9 +273,9 @@ final class _AddCommand extends _VendorCommand {
     }
     final Version? parsed;
     try {
-      parsed = version.isEmpty ? null : Version.parse(version.join(':'));
+      parsed = version.isEmpty ? null : Version.parse(version.join('@'));
     } on FormatException {
-      usageException('"${version.join(':')}" is not a version.');
+      usageException('"${version.join('@')}" is not a version.');
     }
     return add(
       ctx,

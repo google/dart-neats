@@ -46,9 +46,8 @@ void main() {
   test('without vendored packages', () async {
     await app(vendorYaml: '{}').create();
     await check(status()).completes((it) => it.isEmpty());
-    await check(
-      project.run(['status']),
-    ).completes((it) => it.out.equals('No vendored packages.\n'));
+    await check(project.run(['status']))
+        .completes((it) => it.out.equals('No vendored packages.\n'));
   });
 
   test('reports the state of each package', () async {
@@ -57,7 +56,8 @@ void main() {
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 ''',
     ).create();
     var foo = (await status()).single;
@@ -74,18 +74,19 @@ vendored_dependencies:
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
     include: ['lib/**']
   my_bar:
     package: bar
-    version: 2.0.0
+    hosted:
+      version: 2.0.0
 ''');
-    check(
-      (await status()).map((p) => (p.name, p.package, p.state)),
-    ).deepEquals([
-      ('foo', 'foo', PackageState.outOfDate),
-      ('my_bar', 'bar', PackageState.notVendored),
-    ]);
+    check((await status()).map((p) => (p.name, p.package, p.state)))
+        .deepEquals([
+          ('foo', 'foo', PackageState.outOfDate),
+          ('my_bar', 'bar', PackageState.notVendored),
+        ]);
 
     project.write('vendor.yaml', '{}');
     await check(status()).completes(
@@ -100,7 +101,8 @@ vendored_dependencies:
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 ''',
     ).create();
     await check(project.run(['sync'])).completes((it) => it.exitCode.equals(0));
@@ -136,12 +138,14 @@ vendored_dependencies:
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
     import_rewrites:
       bar: bar
   bar:
     package: bar
-    version: 2.0.0
+    hosted:
+      version: 2.0.0
 ''',
     ).create();
     project.write(

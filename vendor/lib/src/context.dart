@@ -34,8 +34,8 @@ final class VendorContext {
   /// Absolute path to the folder of the root package.
   final String root;
 
-  /// Package repository used for entries in `vendor.yaml` that have no
-  /// `hosted` URL.
+  /// Package repository used for entries in `vendor.yaml` whose `hosted` has
+  /// no `url`.
   final Uri defaultHostedUrl;
 
   /// Client for requests to package repositories.

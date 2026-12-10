@@ -52,7 +52,10 @@ void main() {
       const AbortResult('foo'),
       const AddResult(
         name: 'foo',
-        entry: {'package': 'foo', 'version': '1.0.0'},
+        entry: {
+          'package': 'foo',
+          'hosted': {'version': '1.0.0'},
+        },
         addedDependencies: ['bar'],
         removedDependency: true,
         sdkConstraint: '^3.8.0',
@@ -108,8 +111,7 @@ void main() {
 
   test('unknown results are rejected', () {
     check(() => Result.fromJson({'result': 'other'})).throws<FormatException>();
-    check(
-      () => PackageChange.fromJson({'name': 'a', 'change': 'other'}),
-    ).throws<FormatException>();
+    check(() => PackageChange.fromJson({'name': 'a', 'change': 'other'}))
+        .throws<FormatException>();
   });
 }

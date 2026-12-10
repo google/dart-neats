@@ -32,27 +32,20 @@ import 'hosted.dart';
 const _upstreamRef = 'refs/vendor/upstream';
 
 /// The pristine files of a package, stored in a scratch repository.
-final class Upstream {
+final class Upstream({
   /// Id of the tree holding the files of the package.
-  final String tree;
+  required final String tree,
 
   /// The source the files came from, pinned.
-  final LockedSource source;
+  required final LockedSource source,
 
   /// The `pubspec.yaml` of the package.
-  final Pubspec pubspec;
+  required final Pubspec pubspec,
 
   /// What the entries of [tree] that are not files are, by path: symbolic
   /// links and submodules. These cannot be vendored.
-  final Map<String, String> links;
-
-  Upstream({
-    required this.tree,
-    required this.source,
-    required this.pubspec,
-    required this.links,
-  });
-}
+  required final Map<String, String> links,
+});
 
 /// Stores the files of [package] from [source] in [repository].
 ///
@@ -182,7 +175,7 @@ Future<(String, LockedSource)> _fetchArchive(
   HostedSource source,
   LockedHostedSource? pin,
 ) async {
-  final hostedUrl = source.hostedUrl ?? ctx.defaultHostedUrl;
+  final hostedUrl = source.url ?? ctx.defaultHostedUrl;
   final version = source.version;
   final cached = await repository.readCommit(_upstreamRef);
   String describe(String sha256) => jsonEncode({
@@ -207,7 +200,7 @@ Future<(String, LockedSource)> _fetchArchive(
       when pin == null && cached?.message == describe(sha256)) {
     return (
       cached!.tree,
-      LockedHostedSource(version, hostedUrl: hostedUrl, sha256: sha256),
+      LockedHostedSource(version, url: hostedUrl, sha256: sha256),
     );
   }
 
@@ -244,6 +237,6 @@ Future<(String, LockedSource)> _fetchArchive(
   await repository.updateRef(_upstreamRef, commit);
   return (
     tree,
-    pin ?? LockedHostedSource(version, hostedUrl: hostedUrl, sha256: sha256),
+    pin ?? LockedHostedSource(version, url: hostedUrl, sha256: sha256),
   );
 }

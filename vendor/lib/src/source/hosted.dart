@@ -34,26 +34,21 @@ const _userAgent =
     '(+https://github.com/google/dart-neats/tree/master/vendor)';
 
 /// A version of a package, as listed by a package repository.
-final class ListedVersion {
+final class ListedVersion({
   /// Location of the archive of the version.
-  final Uri archiveUrl;
+  required final Uri archiveUrl,
 
   /// SHA-256 of the archive as lowercase hexadecimal digits, or `null` if the
   /// repository does not provide one.
-  final String? archiveSha256;
-
-  ListedVersion({required this.archiveUrl, required this.archiveSha256});
-}
+  required final String? archiveSha256,
+});
 
 /// The versions of a package in a package repository.
-final class PackageListing {
+final class PackageListing({
   /// The version that the repository considers the latest.
-  final Version latest;
-
-  final Map<Version, ListedVersion> versions;
-
-  PackageListing({required this.latest, required this.versions});
-}
+  required final Version latest,
+  required final Map<Version, ListedVersion> versions,
+});
 
 /// Requests [url], trying again when the server fails.
 ///

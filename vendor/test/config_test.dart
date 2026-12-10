@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'package:checked_yaml/checked_yaml.dart' show ParsedYamlException;
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:vendor/src/config.dart';
@@ -32,14 +33,15 @@ import_rewrites:
 vendored_dependencies:
   my_foo:
     package: foo
-    version: 1.2.3-beta+4
+    hosted:
+      version: 1.2.3-beta+4
 ''');
     check(config.importRewrites).deepEquals({'foo': 'my_foo'});
     final foo = config.dependencies['my_foo']!;
     check(foo.package).equals('foo');
     final source = foo.source as HostedSource;
     check(source.version.toString()).equals('1.2.3-beta+4');
-    check(source.hostedUrl).isNull();
+    check(source.url).isNull();
     check(foo.languageVersion).isA<InheritLanguageVersion>();
     check(foo.importRewrites).isEmpty();
     check(foo.include).deepEquals(defaultInclude);
@@ -50,8 +52,9 @@ vendored_dependencies:
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.0.0
-    hosted: https://example.com/pub
+    hosted:
+      version: 1.0.0
+      url: https://example.com/pub
     language_version: upstream
     import_rewrites:
       bar: bar
@@ -63,20 +66,19 @@ vendored_dependencies:
       - add_feature-2
   bar:
     package: bar
-    version: 2.0.0
-    language_version: 3.10
+    hosted:
+      version: 2.0.0
+    language_version: "3.10"
 ''');
     final foo = config.dependencies['foo']!;
-    check(
-      (foo.source as HostedSource).hostedUrl,
-    ).equals(Uri.parse('https://example.com/pub'));
+    check((foo.source as HostedSource).url)
+        .equals(Uri.parse('https://example.com/pub'));
     check(foo.languageVersion).isA<UpstreamLanguageVersion>();
     check(foo.importRewrites).deepEquals({'bar': 'bar'});
     check(foo.include).deepEquals(['lib/**', 'LICENSE']);
     check(foo.toJson()).deepEquals({
       'package': 'foo',
-      'version': '1.0.0',
-      'hosted': 'https://example.com/pub',
+      'hosted': {'version': '1.0.0', 'url': 'https://example.com/pub'},
       'language_version': 'upstream',
       'import_rewrites': {'bar': 'bar'},
       'include': ['lib/**', 'LICENSE'],
@@ -84,7 +86,6 @@ vendored_dependencies:
     });
     check(config.dependencies['bar']!.patches).isEmpty();
 
-    // YAML reads 3.10 as the number 3.1, the configuration does not.
     final version =
         config.dependencies['bar']!.languageVersion as ExactLanguageVersion;
     check((version.major, version.minor)).equals((3, 10));
@@ -109,38 +110,32 @@ vendored_dependencies:
     check(foo.url).equals('https://example.com/foo.git');
     check(foo.ref).isNull();
     check(foo.path).equals('.');
-    check(foo.toJson()).deepEquals({
-      'git': {'url': 'https://example.com/foo.git', 'path': '.'},
-    });
+    check(foo.toJson())
+        .deepEquals({'url': 'https://example.com/foo.git', 'path': '.'});
     final bar = config.dependencies['bar']!.source as GitSource;
-    check((
-      bar.url,
-      bar.ref,
-      bar.path,
-    )).equals(('../bar', 'v1.0.0', 'pkgs/bar'));
-    check(bar.toJson()).deepEquals({
-      'git': {'url': '../bar', 'ref': 'v1.0.0', 'path': 'pkgs/bar'},
-    });
+    check((bar.url, bar.ref, bar.path))
+        .equals(('../bar', 'v1.0.0', 'pkgs/bar'));
+    check(bar.toJson())
+        .deepEquals({'url': '../bar', 'ref': 'v1.0.0', 'path': 'pkgs/bar'});
   });
 
   test('language_version', () {
-    check(LanguageVersion.parse('inherit')).isA<InheritLanguageVersion>();
-    check(LanguageVersion.parse('upstream')).isA<UpstreamLanguageVersion>();
-    check(LanguageVersion.parse('2.19').toJson()).equals('2.19');
-    for (final invalid in ['', '3', '3.x', '3.5.0', 'latest', '^3.5']) {
+    check(LanguageVersion.fromJson('inherit')).isA<InheritLanguageVersion>();
+    check(LanguageVersion.fromJson('upstream')).isA<UpstreamLanguageVersion>();
+    check(LanguageVersion.fromJson('2.19').toJson()).equals('2.19');
+    for (final invalid in ['', '3', '3.x', '3.5.0', 'latest', '^3.5', 3.5]) {
       check(
-        because: invalid,
-        () => LanguageVersion.parse(invalid),
+        because: '$invalid',
+        () => LanguageVersion.fromJson(invalid),
       ).throws<FormatException>();
     }
-    for (final quoted in ['"3.10"', "'3.10'", '3.10']) {
+    for (final quoted in ['"3.10"', "'3.10'"]) {
       final config = VendorConfig.fromYaml('''
 vendored_dependencies:
-  foo: {package: foo, version: 1.0.0, language_version: $quoted}
+  foo: {package: foo, hosted: {version: 1.0.0}, language_version: $quoted}
 ''');
-      check(
-        config.dependencies['foo']!.languageVersion.toJson(),
-      ).equals('3.10');
+      check(config.dependencies['foo']!.languageVersion.toJson())
+          .equals('3.10');
     }
   });
 
@@ -149,96 +144,106 @@ vendored_dependencies:
       final error = check(
         because: yaml,
         () => VendorConfig.fromYaml(yaml, sourceUrl: Uri.parse('vendor.yaml')),
-      ).throws<FormatException>();
-      error.has((e) => e.toString(), 'toString()')
+      ).throws<ParsedYamlException>();
+      error.has((e) => e.formattedMessage, 'formattedMessage').isNotNull()
         ..contains(message)
         ..contains('vendor.yaml');
     }
 
+    const hosted = '{version: 1.0.0}';
     String entry(String body) => 'vendored_dependencies:\n  foo:\n$body';
 
     test('structure', () {
-      expectInvalid('- a', 'Expected a mapping');
-      expectInvalid('unknown: 1', 'Unrecognized key "unknown"');
+      expectInvalid('- a', 'Not a map');
+      expectInvalid('unknown: 1', 'Unrecognized keys: [unknown]');
       expectInvalid(
         'import_rewrites: [a]',
-        '"import_rewrites" must be a mapping',
+        'Unsupported value for "import_rewrites"',
       );
       expectInvalid(
         'vendored_dependencies:\n  foo: 1',
-        '"foo" must be a mapping',
+        'Unsupported value for "vendored_dependencies"',
       );
       expectInvalid(
         entry('    package: foo\n'),
-        'Exactly one of "version" and "git" must be given',
+        'Exactly one of "hosted" and "git" must be given',
       );
       expectInvalid(
-        entry('    package: foo\n    version: 1.0.0\n    git: {url: x}\n'),
-        'Exactly one of "version" and "git" must be given',
-      );
-      expectInvalid(
-        entry('    package: foo\n    hosted: https://x\n    git: {url: x}\n'),
-        '"hosted" cannot be combined with "git"',
+        entry('    package: foo\n    hosted: $hosted\n    git: {url: x}\n'),
+        'Exactly one of "hosted" and "git" must be given',
       );
       expectInvalid(
         entry('    package: foo\n    git: https://example.com/foo.git\n'),
-        '"git" must be a mapping',
+        'Unsupported value for "git"',
       );
       expectInvalid(
         entry('    package: foo\n    git: {ref: main}\n'),
-        'Missing "url"',
+        'Missing key "url"',
       );
       expectInvalid(
         entry('    package: foo\n    git: {url: x, branch: main}\n'),
-        'Unrecognized key "branch"',
+        'Unrecognized keys: [branch]',
       );
-      expectInvalid(entry('    version: 1.0.0\n'), 'Missing "package"');
+      expectInvalid(entry('    hosted: $hosted\n'), 'Missing key "package"');
       expectInvalid(
-        entry('    package: foo\n    version: 1.0.0\n    extra: 1\n'),
-        'Unrecognized key "extra"',
+        entry('    package: foo\n    hosted: $hosted\n    extra: 1\n'),
+        'Unrecognized keys: [extra]',
       );
       expectInvalid(
-        entry('    package: foo\n    version: 1.0.0\n    include: lib\n'),
-        '"include" must be a list',
+        entry('    package: foo\n    hosted: $hosted\n    include: lib\n'),
+        'Unsupported value for "include"',
       );
     });
 
     test('values', () {
-      expectInvalid(entry('    package: foo\n    version: 1.0\n'), 'version');
       expectInvalid(
-        entry('    package: Foo-bar\n    version: 1.0.0\n'),
+        entry('    package: foo\n    hosted: {version: 1.0}\n'),
+        'Unsupported value for "version"',
+      );
+      expectInvalid(
+        entry('    package: Foo-bar\n    hosted: $hosted\n'),
         '"Foo-bar" is not a package name',
       );
       expectInvalid(
-        entry('    package: foo\n    version: 1.0.0\n    hosted: ftp://x\n'),
+        entry('    package: foo\n    hosted: {version: 1.0.0, url: ftp://x}\n'),
         'must be an http:// or https:// URL',
       );
       expectInvalid(
-        entry('    package: foo\n    version: 1.0.0\n    include: ["lib/["]\n'),
+        entry(
+          '    package: foo\n    hosted: $hosted\n    include: ["lib/["]\n',
+        ),
         '"lib/[" is not a glob pattern',
       );
-      expectInvalid(
-        entry(
-          '    package: foo\n    version: 1.0.0\n    language_version: new\n',
-        ),
-        'language_version must be',
-      );
+      for (final languageVersion in ['new', '3.10']) {
+        expectInvalid(
+          entry(
+            '    package: foo\n    hosted: $hosted\n'
+            '    language_version: $languageVersion\n',
+          ),
+          'language_version must be "inherit", "upstream" or a version in '
+          'quotes such as "3.5"',
+        );
+      }
     });
 
     test('patches', () {
       for (final slug in ['Fix', 'a b', 'a.b', '""', 'a/b']) {
         expectInvalid(
-          entry('    package: foo\n    version: 1.0.0\n    patches: [$slug]\n'),
+          entry(
+            '    package: foo\n    hosted: $hosted\n    patches: [$slug]\n',
+          ),
           'cannot be the name of a patch',
         );
       }
       expectInvalid(
-        entry('    package: foo\n    version: 1.0.0\n    patches: [a, b, a]\n'),
+        entry(
+          '    package: foo\n    hosted: $hosted\n    patches: [a, b, a]\n',
+        ),
         'A patch is listed more than once',
       );
       expectInvalid(
-        entry('    package: foo\n    version: 1.0.0\n    patches: a\n'),
-        '"patches" must be a list',
+        entry('    package: foo\n    hosted: $hosted\n    patches: a\n'),
+        'Unsupported value for "patches"',
       );
     });
 
@@ -246,14 +251,14 @@ vendored_dependencies:
       for (final name in ['patch', 'my-foo', 'Foo', '1foo']) {
         expectInvalid(
           'vendored_dependencies:\n'
-              '  $name: {package: foo, version: 1.0.0}\n',
+              '  $name: {package: foo, hosted: {version: 1.0.0}}\n',
           'cannot be the name of a vendored package',
         );
       }
     });
 
     test('import_rewrites', () {
-      const foo = '  foo: {package: foo, version: 1.0.0}\n';
+      const foo = '  foo: {package: foo, hosted: {version: 1.0.0}}\n';
       expectInvalid(
         'import_rewrites: {foo: bar}\nvendored_dependencies:\n$foo',
         'Cannot rewrite package:foo to "bar"',
@@ -268,7 +273,7 @@ vendored_dependencies:
       );
       expectInvalid(
         'vendored_dependencies:\n'
-            '  foo: {package: foo, version: 1.0.0, import_rewrites: {foo: foo}}\n',
+            '  foo: {package: foo, hosted: {version: 1.0.0}, import_rewrites: {foo: foo}}\n',
         'Imports of package:foo within itself are always rewritten',
       );
     });

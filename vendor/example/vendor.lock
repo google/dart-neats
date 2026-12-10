@@ -6,9 +6,10 @@ import_rewrites:
 vendored_dependencies:
   http_methods:
     package: http_methods
-    version: 1.1.1
-    hosted: https://pub.dev
-    sha256: 6bccce8f1ec7b5d701e7921dca35e202d425b57e317ba1a37f2638590e29e566
+    hosted:
+      version: 1.1.1
+      url: https://pub.dev
+      sha256: 6bccce8f1ec7b5d701e7921dca35e202d425b57e317ba1a37f2638590e29e566
     import_rewrites: {}
     include:
       - pubspec.yaml

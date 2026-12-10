@@ -68,16 +68,12 @@ vendored_dependencies:
     check((await sync()).packages.single).isA<PackageAdded>();
 
     final source =
-        VendorLock.fromYaml(
-              project.read('vendor.lock'),
-            ).dependencies['foo']!.source
+        VendorLock.fromYaml(project.read('vendor.lock'))
+                .dependencies['foo']!
+                .source
             as LockedGitSource;
-    check((
-      source.url,
-      source.ref,
-      source.path,
-      source.commit,
-    )).equals((upstream.path, 'main', 'pkgs/foo', first));
+    check((source.url, source.ref, source.path, source.commit))
+        .equals((upstream.path, 'main', 'pkgs/foo', first));
     await d.dir('app', [
       d.dir('lib/src/third_party/foo', [
         d.file('vendored-pubspec.yaml', contains('name: foo')),
@@ -110,7 +106,7 @@ vendored_dependencies:
     check((await sync()).packages.single).isA<PackageUnchanged>();
 
     project.write('vendor.yaml', vendorYaml(ref: 'v2'));
-    check((await verify()).single.message).contains('For foo, git is');
+    check((await verify()).single.message).contains('For foo, git.ref is');
     check((await sync()).packages.single).isA<PackageUpdated>();
     check(project.read('vendor.lock'))
       ..contains('ref: v2')
@@ -133,9 +129,8 @@ vendored_dependencies:
       d.file('LICENSE', 'license of the repository\n'),
       d.file('lib/alias.dart', '// first\n'),
     ]).validate();
-    check(
-      Link(d.path('app/lib/src/third_party/foo/LICENSE')).existsSync(),
-    ).isFalse();
+    check(Link(d.path('app/lib/src/third_party/foo/LICENSE')).existsSync())
+        .isFalse();
     await check(verify()).completes((it) => it.isEmpty());
 
     Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);

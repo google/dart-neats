@@ -52,9 +52,8 @@ void main() {
     await d.dir('in', [d.file('run.sh', 'echo\n')]).create();
     final tree = await repository.importTree(d.path('in'));
     Process.runSync('chmod', ['+x', d.path('in/run.sh')]);
-    await check(
-      repository.importTree(d.path('in')),
-    ).completes((it) => it.equals(tree));
+    await check(repository.importTree(d.path('in')))
+        .completes((it) => it.equals(tree));
   }, testOn: '!windows');
 
   test('a repository that git cannot use is kept and fails', () async {
@@ -78,9 +77,8 @@ void main() {
     await check(damaged.importTree(d.path('empty'))).throws<GitException>();
 
     head.writeAsStringSync(contents);
-    await check(
-      scratch.resolve('refs/vendor/base'),
-    ).completes((it) => it.equals(commit));
+    await check(scratch.resolve('refs/vendor/base'))
+        .completes((it) => it.equals(commit));
   });
 
   test('open() deletes the lock files of a command that was killed', () async {
@@ -96,9 +94,8 @@ void main() {
       Git(Platform.environment, emptyFile: d.path('gitconfig')),
       d.path('repo'),
     );
-    await check(
-      again.importTree(d.path('in')),
-    ).completes((it) => it.equals(tree));
+    await check(again.importTree(d.path('in')))
+        .completes((it) => it.equals(tree));
     await again.updateRef('refs/vendor/base', commit);
     await again.exportTree(tree, d.path('out'));
     await d.file('out/a.txt', 'a\n').validate();
@@ -125,13 +122,11 @@ void main() {
       d.file('binary.dat', [0, 1, 2, 13, 10, 255]),
       d.dir('sub/dir', [d.file('b.txt', 'b\n')]),
     ]).validate();
-    await check(
-      repository.importTree(d.path('out')),
-    ).completes((it) => it.equals(tree));
+    await check(repository.importTree(d.path('out')))
+        .completes((it) => it.equals(tree));
     // The working tree of the repository is not involved.
-    check(
-      Directory(d.path('repo')).listSync().map((e) => p.basename(e.path)),
-    ).deepEquals(['.git']);
+    check(Directory(d.path('repo')).listSync().map((e) => p.basename(e.path)))
+        .deepEquals(['.git']);
   });
 
   test('files are stored byte for byte', () async {
@@ -164,9 +159,8 @@ void main() {
     final tree = await repository.importTree(d.path('in'));
     await repository.exportTree(tree, d.path('out'));
     await d.dir('out', files.contents).validate();
-    await check(
-      repository.importTree(d.path('out')),
-    ).completes((it) => it.equals(tree));
+    await check(repository.importTree(d.path('out')))
+        .completes((it) => it.equals(tree));
   });
 
   test('an empty folder is the empty tree', () async {
@@ -223,12 +217,10 @@ void main() {
         for (final entry in (await repository.entries(tree, recursive: true))!)
           entry.path,
       ]).deepEquals(['a.txt', 'link.txt', 'sub/b.txt']);
-      await check(
-        repository.entries('$tree:missing'),
-      ).completes((it) => it.isNull());
-      await check(
-        repository.readBlob(ids['link.txt']!),
-      ).completes((it) => it.equals('sub/b.txt'));
+      await check(repository.entries('$tree:missing'))
+          .completes((it) => it.isNull());
+      await check(repository.readBlob(ids['link.txt']!))
+          .completes((it) => it.equals('sub/b.txt'));
     });
 
     test('withFiles() puts files in a tree', () async {
@@ -281,9 +273,8 @@ void main() {
     final tree = await repository.importTree(d.path('a'));
 
     final base = await repository.commit(tree, message: 'base\n\n{"a": 1}');
-    await check(
-      repository.commit(tree, message: 'base\n\n{"a": 1}'),
-    ).completes((it) => it.equals(base));
+    await check(repository.commit(tree, message: 'base\n\n{"a": 1}'))
+        .completes((it) => it.equals(base));
     final child = await repository.commit(
       tree,
       parents: [base],
@@ -296,21 +287,16 @@ void main() {
           it.equals((commit: base, tree: tree, message: 'base\n\n{"a": 1}')),
     );
     await check(repository.treeOf(child)).completes((it) => it.equals(tree));
-    await check(
-      repository.readCommit('refs/vendor/missing'),
-    ).completes((it) => it.isNull());
-    await check(
-      repository.history('refs/vendor/missing'),
-    ).completes((it) => it.isEmpty());
-    await check(
-      repository.readFile(tree, 'pubspec.yaml'),
-    ).completes((it) => it.equals('name: a\n'));
-    await check(
-      repository.readFile(tree, 'lib/a.dart'),
-    ).completes((it) => it.equals('// a\n'));
-    await check(
-      repository.readFile(tree, 'missing.txt'),
-    ).completes((it) => it.isNull());
+    await check(repository.readCommit('refs/vendor/missing'))
+        .completes((it) => it.isNull());
+    await check(repository.history('refs/vendor/missing'))
+        .completes((it) => it.isEmpty());
+    await check(repository.readFile(tree, 'pubspec.yaml'))
+        .completes((it) => it.equals('name: a\n'));
+    await check(repository.readFile(tree, 'lib/a.dart'))
+        .completes((it) => it.equals('// a\n'));
+    await check(repository.readFile(tree, 'missing.txt'))
+        .completes((it) => it.isNull());
   });
 
   test('refs', () async {
@@ -319,18 +305,15 @@ void main() {
       await repository.importTree(d.path('empty')),
       message: 'x',
     );
-    await check(
-      repository.resolve('refs/vendor/upstream'),
-    ).completes((it) => it.isNull());
+    await check(repository.resolve('refs/vendor/upstream'))
+        .completes((it) => it.isNull());
     await repository.updateRef('refs/vendor/upstream', commit);
-    await check(
-      repository.resolve('refs/vendor/upstream'),
-    ).completes((it) => it.equals(commit));
+    await check(repository.resolve('refs/vendor/upstream'))
+        .completes((it) => it.equals(commit));
     await repository.deleteRef('refs/vendor/upstream');
     await repository.deleteRef('refs/vendor/upstream');
-    await check(
-      repository.resolve('refs/vendor/upstream'),
-    ).completes((it) => it.isNull());
+    await check(repository.resolve('refs/vendor/upstream'))
+        .completes((it) => it.isNull());
     await check(repository.resolve('--version')).completes((it) => it.isNull());
   });
 
@@ -369,13 +352,12 @@ void main() {
   });
 
   test('failures carry the output of git', () async {
-    await check(
-      repository.treeOf('0000000000000000000000000000000000000000'),
-    ).throws<GitException>(
-      (it) => it
-        ..has((e) => e.exitCode, 'exitCode').not((it) => it.equals(0))
-        ..has((e) => e.toString(), 'toString()').contains('rev-parse'),
-    );
+    await check(repository.treeOf('0000000000000000000000000000000000000000'))
+        .throws<GitException>(
+          (it) => it
+            ..has((e) => e.exitCode, 'exitCode').not((it) => it.equals(0))
+            ..has((e) => e.toString(), 'toString()').contains('rev-parse'),
+        );
   });
 
   group('patches', () {
@@ -417,24 +399,18 @@ void main() {
 
     test('apply() applies and un-applies a patch exactly', () async {
       final diff = await repository.diff(base, changed);
-      await check(
-        repository.apply(base, diff),
-      ).completes((it) => it.equals(changed));
-      await check(
-        repository.apply(changed, diff, reverse: true),
-      ).completes((it) => it.equals(base));
-      await check(
-        repository.apply(changed, diff),
-      ).completes((it) => it.isNull());
-      await check(
-        repository.apply(base, diff, reverse: true),
-      ).completes((it) => it.isNull());
-      await check(
-        repository.apply(base, ''),
-      ).completes((it) => it.equals(base));
-      await check(
-        repository.apply(base, 'not a patch\n'),
-      ).completes((it) => it.isNull());
+      await check(repository.apply(base, diff))
+          .completes((it) => it.equals(changed));
+      await check(repository.apply(changed, diff, reverse: true))
+          .completes((it) => it.equals(base));
+      await check(repository.apply(changed, diff))
+          .completes((it) => it.isNull());
+      await check(repository.apply(base, diff, reverse: true))
+          .completes((it) => it.isNull());
+      await check(repository.apply(base, ''))
+          .completes((it) => it.equals(base));
+      await check(repository.apply(base, 'not a patch\n'))
+          .completes((it) => it.isNull());
     });
 
     test('apply() ignores file modes', () async {
@@ -449,15 +425,13 @@ void main() {
       check(tree).equals(
         await repository.apply(base, added.replaceFirst('100755', '100644')),
       );
-      await check(
-        repository.diff(base, tree!),
-      ).completes((it) => it.contains('new file mode 100644\n'));
+      await check(repository.diff(base, tree!))
+          .completes((it) => it.contains('new file mode 100644\n'));
       // A patch that changes a mode only changes nothing.
       const mode =
           'diff --git a/a.txt b/a.txt\nold mode 100644\nnew mode 100755\n';
-      await check(
-        repository.apply(base, mode),
-      ).completes((it) => it.equals(base));
+      await check(repository.apply(base, mode))
+          .completes((it) => it.equals(base));
     });
 
     test(
@@ -594,9 +568,8 @@ void main() {
         final merge = await repository.cherryPick(patchCommit, onto: onto);
         check(merge.conflicts).deepEquals(['a.txt']);
         await repository.exportTree(merge.tree, d.path('out'));
-        check(
-          File(d.path('out/a.txt')).readAsStringSync(),
-        ).contains('\n<<<<<<< ');
+        check(File(d.path('out/a.txt')).readAsStringSync())
+            .contains('\n<<<<<<< ');
         // The working tree of the repository has the attributes now.
         await check(
           repository.diff(base, changed),

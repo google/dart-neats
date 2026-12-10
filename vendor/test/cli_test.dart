@@ -36,7 +36,8 @@ void main() {
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 ''',
     ).create();
   });
@@ -47,9 +48,8 @@ vendored_dependencies:
     check(result.out).equals('Added lib/src/third_party/foo\n');
     check(project.log).contains('Vendoring foo into lib/src/third_party/foo');
 
-    check(
-      (await project.run([])).out,
-    ).equals('Vendored packages are up to date.\n');
+    check((await project.run([])).out)
+        .equals('Vendored packages are up to date.\n');
   });
 
   test('--json prints only JSON on the standard output', () async {
@@ -60,7 +60,6 @@ vendored_dependencies:
         {'name': 'foo', 'change': 'added'},
       ],
       'rewritten_files': <String>[],
-      'conflict': null,
     });
   });
 
@@ -80,9 +79,8 @@ vendored_dependencies:
       ..contains('abort');
     await d.nothing('app/vendor.lock').validate();
 
-    check(
-      (await project.run(['sync', '--help'])).out,
-    ).contains('Usage: dart run vendor sync [arguments]');
+    check((await project.run(['sync', '--help'])).out)
+        .contains('Usage: dart run vendor sync [arguments]');
   });
 
   test('usage errors', () async {
@@ -137,14 +135,13 @@ vendored_dependencies:
         {
           'name': 'foo',
           'package': 'foo',
-          'state': 'notVendored',
+          'state': 'not-vendored',
           'edited_files': <Object?>[],
           'patches': <Object?>[],
           'unlisted_patches': <Object?>[],
           'missing_dependencies': <Object?>[],
         },
       ],
-      'conflict': null,
     });
   });
 
@@ -157,9 +154,9 @@ vendored_dependencies:
       'verify',
     ]);
     check(result.stdout).isA<String>().isEmpty();
-    check(
-      result.stderr,
-    ).isA<String>().contains('There is no package configuration for ');
+    check(result.stderr)
+        .isA<String>()
+        .contains('There is no package configuration for ');
     check(result.exitCode).equals(78);
     check(packageVersion).isNotEmpty();
   });

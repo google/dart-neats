@@ -64,7 +64,8 @@ $more''';
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.0.0 # to be upgraded
+    hosted:
+      version: 1.0.0 # to be upgraded
 ''',
     ).create();
     await project.runJson(['sync']);
@@ -82,14 +83,12 @@ vendored_dependencies:
   test('moves a hosted package to a given version', () async {
     final result = await upgrade(['foo', '1.1.0']);
     check(result.packages.single).isA<PackageUpdated>();
-    check(
-      project.read('vendor.yaml'),
-    ).contains('    version: 1.1.0 # to be upgraded\n');
-    check(project.read('vendor.lock')).contains('    version: 1.1.0\n');
+    check(project.read('vendor.yaml'))
+        .contains('      version: 1.1.0 # to be upgraded\n');
+    check(project.read('vendor.lock')).contains('      version: 1.1.0\n');
     // The patch is merged into the new version.
-    check(
-      project.read(libraryPath),
-    ).equals(library('1', two: '22', more: '\nint four() => 4;\n'));
+    check(project.read(libraryPath))
+        .equals(library('1', two: '22', more: '\nint four() => 4;\n'));
     await check(project.verify()).completes((it) => it.isEmpty());
     check(project.warnings).isEmpty();
   });
@@ -102,7 +101,7 @@ vendored_dependencies:
     await project.runJson(['sync']);
 
     await upgrade(['foo']);
-    check(project.read('vendor.lock')).contains('    version: 2.0.0\n');
+    check(project.read('vendor.lock')).contains('      version: 2.0.0\n');
     // The new version has a dependency that nothing provides.
     check(project.warnings).contains(
       'foo depends on meta, which is neither vendored nor a dependency of '
@@ -129,7 +128,7 @@ vendored_dependencies:
 
     project.write(libraryPath, library('11 + 0', two: '22'));
     await project.runJson(['continue']);
-    check(project.read('vendor.lock')).contains('    version: 2.0.0\n');
+    check(project.read('vendor.lock')).contains('      version: 2.0.0\n');
     await check(project.verify()).completes((it) => it.isEmpty());
   });
 
@@ -158,9 +157,8 @@ vendored_dependencies:
     check(project.read('vendor.yaml')).contains('version: 1.0.0');
 
     await upgrade(['foo', '1.1.0', '--force']);
-    check(
-      project.read(libraryPath),
-    ).equals(library('1', two: '22', more: '\nint four() => 4;\n'));
+    check(project.read(libraryPath))
+        .equals(library('1', two: '22', more: '\nint four() => 4;\n'));
   });
 
   group('git', () {
@@ -189,9 +187,8 @@ vendored_dependencies:
       final second = await upstream.commit([
         d.dir('lib', [d.file('gitpkg.dart', '// second\n')]),
       ]);
-      check(
-        ((await project.runJson(['sync'])) as SyncResult).packages.single,
-      ).isA<PackageUnchanged>();
+      check(((await project.runJson(['sync'])) as SyncResult).packages.single)
+          .isA<PackageUnchanged>();
 
       final result = await upgrade(['gitpkg']);
       check(result.packages.single).isA<PackageUpdated>();

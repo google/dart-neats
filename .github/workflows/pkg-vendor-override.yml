@@ -52,6 +52,11 @@ jobs:
     - name: Analyze code
       run: dart analyze --fatal-infos
       if: always() && steps.install.outcome == 'success'
+    - name: Check that generated code is up to date
+      run: |
+        dart run build_runner build
+        git diff --exit-code -- lib/
+      if: always() && steps.install.outcome == 'success'
     - name: Run tests
       run: dart test
     - name: Verify the example against pub.dev

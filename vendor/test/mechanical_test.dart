@@ -48,8 +48,8 @@ void main() {
     name: name,
     dependency: VendoredDependency(
       package: 'foo',
-      source: HostedSource(Version(1, 0, 0)),
-      languageVersion: LanguageVersion.parse(languageVersion),
+      hosted: HostedSource(Version(1, 0, 0)),
+      languageVersion: LanguageVersion.fromJson(languageVersion),
       importRewrites: importRewrites,
       include: include,
     ),

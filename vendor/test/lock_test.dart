@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'package:checked_yaml/checked_yaml.dart' show ParsedYamlException;
 import 'package:checks/checks.dart';
 import 'package:pub_semver/pub_semver.dart' show Version;
 import 'package:test/test.dart';
@@ -22,9 +23,9 @@ import 'package:vendor/src/version.dart';
 void main() {
   final foo = LockedDependency(
     package: 'foo',
-    source: LockedHostedSource(
+    hosted: LockedHostedSource(
       Version(1, 2, 3),
-      hostedUrl: Uri.parse('https://pub.dev'),
+      url: Uri.parse('https://pub.dev'),
       sha256: 'abc123',
     ),
     languageVersion: const ExactLanguageVersion(3, 10),
@@ -49,9 +50,10 @@ import_rewrites:
 vendored_dependencies:
   my_foo:
     package: foo
-    version: 1.2.3
-    hosted: https://pub.dev
-    sha256: abc123
+    hosted:
+      version: 1.2.3
+      url: https://pub.dev
+      sha256: abc123
     language_version: "3.10"
     import_rewrites:
       bar: bar
@@ -64,14 +66,12 @@ vendored_dependencies:
 
     final parsed = VendorLock.fromYaml(yaml);
     check(parsed.toJson()).deepEquals(lock.toJson());
-    check(
-      parsed.dependencies['my_foo']!.patches,
-    ).deepEquals(['fix-a', 'fix-b']);
+    check(parsed.dependencies['my_foo']!.patches)
+        .deepEquals(['fix-a', 'fix-b']);
     check(parsed.version).equals(Version.parse(packageVersion));
     check(parsed.rootPackage).equals('myapp');
-    check(
-      parsed.dependencies['my_foo']!.languageVersion.toJson(),
-    ).equals('3.10');
+    check(parsed.dependencies['my_foo']!.languageVersion.toJson())
+        .equals('3.10');
   });
 
   test('git sources round-trip', () {
@@ -80,25 +80,23 @@ vendored_dependencies:
       dependencies: {
         'foo': LockedDependency(
           package: 'foo',
-          source: const LockedGitSource(
+          git: const LockedGitSource(
             'https://example.com/foo.git',
             ref: 'main',
             path: 'pkgs/foo',
             commit: '0123456789abcdef0123456789abcdef01234567',
           ),
-          languageVersion: const InheritLanguageVersion(),
           importRewrites: const {},
           include: const ['lib/**'],
         ),
         'bar': LockedDependency(
           package: 'bar',
-          source: const LockedGitSource(
+          git: const LockedGitSource(
             '../bar',
             ref: null,
             path: '.',
             commit: '89abcdef0123456789abcdef0123456789abcdef',
           ),
-          languageVersion: const InheritLanguageVersion(),
           importRewrites: const {},
           include: const ['lib/**'],
         ),
@@ -142,14 +140,13 @@ vendored_dependencies:
       foo.differences(
         VendoredDependency(
           package: 'foo',
-          source: const GitSource('https://example.com/foo.git', ref: 'v2'),
+          git: const GitSource('https://example.com/foo.git', ref: 'v2'),
           include: const ['lib/**'],
         ),
       ),
     ).deepEquals([
-      'git is {url: https://example.com/foo.git, ref: v2, path: .} in '
-          'vendor.yaml and {url: https://example.com/foo.git, ref: main, '
-          'path: pkgs/foo} in vendor.lock',
+      'git.ref is v2 in vendor.yaml and main in vendor.lock',
+      'git.path is . in vendor.yaml and pkgs/foo in vendor.lock',
     ]);
   });
 
@@ -169,12 +166,13 @@ vendored_dependencies: {}
     for (final yaml in [
       '',
       'version: 1.0.0\n',
+      'root_package: a\n',
       'version: x\nroot_package: a\n',
       'version: 1.0.0\nroot_package: a\nextra: 1\n',
       'version: 1.0.0\nroot_package: a\n'
-          'vendored_dependencies:\n  foo: {package: foo, version: 1.0.0}\n',
+          'vendored_dependencies:\n  foo: {package: foo}\n',
     ]) {
-      check(() => VendorLock.fromYaml(yaml)).throws<FormatException>();
+      check(() => VendorLock.fromYaml(yaml)).throws<ParsedYamlException>();
     }
   });
 
@@ -190,9 +188,8 @@ vendored_dependencies: {}
         'vendored_dependencies:\n'
         '  "$name":\n'
         '    package: "$package"\n'
-        '    version: 1.0.0\n'
-        '    hosted: https://pub.dev\n'
-        '    sha256: abc\n'
+        '    hosted: {version: 1.0.0, url: "https://pub.dev", sha256: abc}\n'
+        '    import_rewrites: {}\n'
         '    include: ["$include"]\n'
         '    patches: ["$patch"]\n';
 
@@ -210,14 +207,14 @@ vendored_dependencies: {}
       check(
         because: yaml,
         () => VendorLock.fromYaml(yaml),
-      ).throws<FormatException>();
+      ).throws<ParsedYamlException>();
     }
   });
 
   test('withDependency() and withRoot()', () {
     var lock = VendorLock(rootPackage: 'myapp').withDependency('foo', foo);
     lock = lock.withDependency('bar', foo);
-    check(lock.dependencies.keys).deepEquals(['foo', 'bar']);
+    check(lock.dependencies.keys).deepEquals(['bar', 'foo']);
     lock = lock.withDependency('foo', null);
     check(lock.dependencies.keys).deepEquals(['bar']);
     lock = lock.withRoot(rootPackage: 'other', importRewrites: {'a': 'bar'});
@@ -237,11 +234,11 @@ vendored_dependencies: {}
       List<String> patches = const ['fix-a', 'fix-b'],
     }) => VendoredDependency(
       package: package,
-      source: HostedSource(
+      hosted: HostedSource(
         Version.parse(version),
-        hostedUrl: hosted == null ? null : Uri.parse(hosted),
+        url: hosted == null ? null : Uri.parse(hosted),
       ),
-      languageVersion: LanguageVersion.parse(languageVersion),
+      languageVersion: LanguageVersion.fromJson(languageVersion),
       importRewrites: importRewrites,
       include: include,
       patches: patches,
@@ -254,12 +251,10 @@ vendored_dependencies: {}
     });
 
     test('patches', () {
-      check(
-        foo.differences(config(patches: ['fix-a', 'fix-b', 'fix-c'])),
-      ).deepEquals(['patch fix-c is not applied']);
-      check(
-        foo.differences(config(patches: ['fix-a'])),
-      ).deepEquals(['patch fix-b is applied and not in vendor.yaml']);
+      check(foo.differences(config(patches: ['fix-a', 'fix-b', 'fix-c'])))
+          .deepEquals(['patch fix-c is not applied']);
+      check(foo.differences(config(patches: ['fix-a'])))
+          .deepEquals(['patch fix-b is applied and not in vendor.yaml']);
       check(foo.differences(config(patches: ['fix-b', 'fix-a']))).deepEquals([
         'patches are applied in another order than vendor.yaml lists them',
       ]);
@@ -273,11 +268,11 @@ vendored_dependencies: {}
         foo.differences(config(package: 'other')),
       ).deepEquals(['package is other in vendor.yaml and foo in vendor.lock']);
       check(foo.differences(config(version: '2.0.0'))).deepEquals([
-        'version is 2.0.0 in vendor.yaml and 1.2.3 in vendor.lock',
+        'hosted.version is 2.0.0 in vendor.yaml and 1.2.3 in vendor.lock',
       ]);
       check(foo.differences(config(hosted: 'https://example.com'))).deepEquals([
-        'hosted is https://example.com in vendor.yaml and https://pub.dev in '
-            'vendor.lock',
+        'hosted.url is https://example.com in vendor.yaml and https://pub.dev '
+            'in vendor.lock',
       ]);
       check(foo.differences(config(languageVersion: 'inherit'))).deepEquals([
         'language_version is absent in vendor.yaml and 3.10 in vendor.lock',
@@ -285,12 +280,11 @@ vendored_dependencies: {}
       check(foo.differences(config(importRewrites: {}))).deepEquals([
         'import_rewrites is {} in vendor.yaml and {bar: bar} in vendor.lock',
       ]);
-      check(
-        foo.differences(config(include: ['lib/**', 'LICENSE'])),
-      ).deepEquals([
-        'include is [lib/**, LICENSE] in vendor.yaml and [lib/**] in '
-            'vendor.lock',
-      ]);
+      check(foo.differences(config(include: ['lib/**', 'LICENSE'])))
+          .deepEquals([
+            'include is [lib/**, LICENSE] in vendor.yaml and [lib/**] in '
+                'vendor.lock',
+          ]);
     });
   });
 }

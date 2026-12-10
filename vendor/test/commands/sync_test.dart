@@ -70,7 +70,8 @@ import_rewrites:
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 ''';
 
   Future<SyncResult> sync([List<String> arguments = const []]) async =>
@@ -100,9 +101,10 @@ import_rewrites:
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.0.0
-    hosted: ${project.server.url}
-    sha256: ${project.server.archiveHash('foo', '1.0.0')}
+    hosted:
+      version: 1.0.0
+      url: ${project.server.url}
+      sha256: ${project.server.archiveHash('foo', '1.0.0')}
     import_rewrites: {}
     include:
       - pubspec.yaml
@@ -148,9 +150,9 @@ void foo() {
 
     // Nothing is left behind in the scratch folder.
     check(
-      Directory(d.path('app/.dart_tool/vendor')).listSync().map(
-        (e) => e.uri.pathSegments.lastWhere((s) => s.isNotEmpty),
-      ),
+      Directory(d.path('app/.dart_tool/vendor'))
+          .listSync()
+          .map((e) => e.uri.pathSegments.lastWhere((s) => s.isNotEmpty)),
     ).unorderedEquals(['cache', 'gitconfig', 'lock']);
   });
 
@@ -190,9 +192,8 @@ void foo() {
 
     // The same holds when vendor.yaml asks for another version.
     project.write('vendor.yaml', vendorFoo.replaceFirst('1.0.0', '1.1.0'));
-    await check(
-      project.run(['sync']),
-    ).completes((it) => it.exitCode.not((it) => it.equals(0)));
+    await check(project.run(['sync']))
+        .completes((it) => it.exitCode.not((it) => it.equals(0)));
     check(project.read('vendor.lock')).contains('version: 1.0.0\n');
 
     project.write('vendor.yaml', vendorFoo);
@@ -224,9 +225,9 @@ void foo() {
     Map<String, String> checkedIn() => {
       for (final file in [
         File(d.path('app/vendor.lock')),
-        ...Directory(
-          d.path('app/lib/src/third_party'),
-        ).listSync(recursive: true).whereType<File>(),
+        ...Directory(d.path('app/lib/src/third_party'))
+            .listSync(recursive: true)
+            .whereType<File>(),
       ])
         file.path: file.readAsStringSync(),
     };
@@ -249,27 +250,22 @@ void foo() {
       final converted = checkedIn();
       check(converted).not((it) => it.deepEquals(vendored));
 
-      await check(
-        project.run(['verify']),
-      ).completes((it) => it.exitCode.equals(0));
-      await check(
-        sync(),
-      ).completes((it) => it.packages.single.isA<PackageUnchanged>());
+      await check(project.run(['verify']))
+          .completes((it) => it.exitCode.equals(0));
+      await check(sync())
+          .completes((it) => it.packages.single.isA<PackageUnchanged>());
       Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-      await check(
-        project.run(['verify']),
-      ).completes((it) => it.exitCode.equals(0));
-      await check(
-        sync(),
-      ).completes((it) => it.packages.single.isA<PackageUnchanged>());
+      await check(project.run(['verify']))
+          .completes((it) => it.exitCode.equals(0));
+      await check(sync())
+          .completes((it) => it.packages.single.isA<PackageUnchanged>());
       // No file was written.
       check(checkedIn()).deepEquals(converted);
 
       convert('\n');
       check(checkedIn()).deepEquals(vendored);
-      await check(
-        project.run(['verify']),
-      ).completes((it) => it.exitCode.equals(0));
+      await check(project.run(['verify']))
+          .completes((it) => it.exitCode.equals(0));
     });
 
     test('files that are written keep their line endings', () async {
@@ -278,11 +274,10 @@ void foo() {
       convert('\r\n');
 
       project.write('vendor.yaml', vendorFoo.replaceFirst('1.0.0', '1.1.0'));
-      await check(
-        sync(),
-      ).completes((it) => it.packages.single.isA<PackageUpdated>());
+      await check(sync())
+          .completes((it) => it.packages.single.isA<PackageUpdated>());
       await d.dir('app', [
-        d.file('vendor.lock', contains('    version: 1.1.0\r\n')),
+        d.file('vendor.lock', contains('      version: 1.1.0\r\n')),
         d.dir('lib/src/third_party/foo', [
           // The same file, and one with other contents.
           d.file('LICENSE', 'License of foo\r\n'),
@@ -291,9 +286,8 @@ void foo() {
           d.file('lib/new.dart', 'void added() {}\n'),
         ]),
       ]).validate();
-      await check(
-        project.run(['verify']),
-      ).completes((it) => it.exitCode.equals(0));
+      await check(project.run(['verify']))
+          .completes((it) => it.exitCode.equals(0));
     });
 
     test('a package with CR LF is vendored with LF', () async {
@@ -316,7 +310,8 @@ void foo() {
 vendored_dependencies:
   crlf:
     package: crlf
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 ''',
       ).create();
 
@@ -327,9 +322,8 @@ vendored_dependencies:
         d.file('binary.dat', [0, 13, 10, 13, 13, 10]),
         d.file('late-nul.txt', [...nul, 10]),
       ]).validate();
-      await check(
-        project.run(['verify']),
-      ).completes((it) => it.exitCode.equals(0));
+      await check(project.run(['verify']))
+          .completes((it) => it.exitCode.equals(0));
 
       convert('\r\n');
       await d.file('app/lib/src/third_party/crlf/lib/binary.dat', [
@@ -340,12 +334,10 @@ vendored_dependencies:
         13,
         10,
       ]).validate();
-      await check(
-        project.run(['verify']),
-      ).completes((it) => it.exitCode.equals(0));
-      await check(
-        sync(),
-      ).completes((it) => it.packages.single.isA<PackageUnchanged>());
+      await check(project.run(['verify']))
+          .completes((it) => it.exitCode.equals(0));
+      await check(sync())
+          .completes((it) => it.packages.single.isA<PackageUnchanged>());
     });
 
     test('CRs before a line end are not part of a text file', () async {
@@ -373,7 +365,8 @@ vendored_dependencies:
 vendored_dependencies:
   cr:
     package: cr
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 ''',
       ).create();
 
@@ -387,22 +380,17 @@ vendored_dependencies:
       for (final MapEntry(key: name, value: (upstream, _)) in files.entries) {
         project.write('$folder/$name', upstream);
       }
-      await check(
-        project.run(['verify']),
-      ).completes((it) => it.exitCode.equals(0));
-      await check(
-        sync(),
-      ).completes((it) => it.packages.single.isA<PackageUnchanged>());
+      await check(project.run(['verify']))
+          .completes((it) => it.exitCode.equals(0));
+      await check(sync())
+          .completes((it) => it.packages.single.isA<PackageUnchanged>());
       Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-      await check(
-        project.run(['verify']),
-      ).completes((it) => it.exitCode.equals(0));
-      await check(
-        sync(),
-      ).completes((it) => it.packages.single.isA<PackageUnchanged>());
-      await check(
-        sync(['--force']),
-      ).completes((it) => it.packages.single.isA<PackageUnchanged>());
+      await check(project.run(['verify']))
+          .completes((it) => it.exitCode.equals(0));
+      await check(sync())
+          .completes((it) => it.packages.single.isA<PackageUnchanged>());
+      await check(sync(['--force']))
+          .completes((it) => it.packages.single.isA<PackageUnchanged>());
       // No file was written.
       for (final MapEntry(key: name, value: (upstream, _)) in files.entries) {
         check(because: name, project.read('$folder/$name')).equals(upstream);
@@ -429,7 +417,8 @@ vendored_dependencies:
 vendored_dependencies:
   odd:
     package: odd
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 ''',
       ).create();
 
@@ -478,7 +467,8 @@ vendored_dependencies:
 vendored_dependencies:
   attrs:
     package: attrs
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 ''',
     ).create();
 
@@ -488,14 +478,12 @@ vendored_dependencies:
       d.file('attrs.dart', 'void attrs() {}\n'),
       d.file('id.txt', '\$Id\$\n'),
     ]).validate();
-    await check(
-      project.run(['verify']),
-    ).completes((it) => it.exitCode.equals(0));
+    await check(project.run(['verify']))
+        .completes((it) => it.exitCode.equals(0));
 
     Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-    await check(
-      project.run(['verify']),
-    ).completes((it) => it.exitCode.equals(0));
+    await check(project.run(['verify']))
+        .completes((it) => it.exitCode.equals(0));
   });
 
   test('applies a new version and a new include', () async {
@@ -503,9 +491,8 @@ vendored_dependencies:
     await sync();
 
     project.write('vendor.yaml', vendorFoo.replaceFirst('1.0.0', '1.1.0'));
-    await check(
-      sync(),
-    ).completes((it) => it.packages.single.isA<PackageUpdated>());
+    await check(sync())
+        .completes((it) => it.packages.single.isA<PackageUpdated>());
     await d.dir('app/lib/src/third_party/foo', [
       d.file('vendored-pubspec.yaml', contains('version: 1.1.0')),
       d.file('lib/new.dart', 'void added() {}\n'),
@@ -523,12 +510,12 @@ vendored_dependencies:
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.1.0
+    hosted:
+      version: 1.1.0
     include: [lib/foo.dart]
 ''');
-    await check(
-      sync(),
-    ).completes((it) => it.packages.single.isA<PackageUpdated>());
+    await check(sync())
+        .completes((it) => it.packages.single.isA<PackageUpdated>());
     await d.dir('app/lib/src/third_party/foo', [
       d.nothing('vendored-pubspec.yaml'),
       d.nothing('LICENSE'),
@@ -544,12 +531,14 @@ vendored_dependencies:
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
     import_rewrites:
       bar: my_bar
   my_bar:
     package: bar
-    version: 2.0.0
+    hosted:
+      version: 2.0.0
 ''',
     ).create();
     final result = await sync();
@@ -582,9 +571,8 @@ vendored_dependencies:
     project.write('vendor.yaml', '{}');
     final result = await sync();
     check(result.packages.single).isA<PackageRemoved>();
-    check(
-      result.rewrittenFiles,
-    ).deepEquals(['lib/myapp.dart', 'lib/relative.dart']);
+    check(result.rewrittenFiles)
+        .deepEquals(['lib/myapp.dart', 'lib/relative.dart']);
     await d.dir('app', [
       d.file('lib/myapp.dart', "import 'package:foo/foo.dart';\n"),
       d.file('lib/relative.dart', "import 'package:foo/foo.dart';\n"),
@@ -603,16 +591,14 @@ vendored_dependencies:
     );
     project.write('vendor.yaml', '{}');
 
-    await check(
-      project.run(['sync']),
-    ).completes((it) => it.exitCode.not((it) => it.equals(0)));
+    await check(project.run(['sync']))
+        .completes((it) => it.exitCode.not((it) => it.equals(0)));
     await d
         .file('app/lib/src/third_party/foo/lib/src/a.dart', anything)
         .validate();
 
-    await check(
-      sync(['--force']),
-    ).completes((it) => it.packages.single.isA<PackageRemoved>());
+    await check(sync(['--force']))
+        .completes((it) => it.packages.single.isA<PackageRemoved>());
     await d.nothing('app/lib/src/third_party/foo').validate();
   });
 
@@ -666,21 +652,17 @@ vendored_dependencies:
     await app(vendorYaml: vendorFoo).create();
     project.write(copied, source('package:foo/foo.dart'));
 
-    await check(
-      sync(),
-    ).completes((it) => it.rewrittenFiles.deepEquals([copied]));
-    check(
-      project.read(copied),
-    ).equals(source('package:myapp/src/third_party/foo/lib/foo.dart'));
-    await check(
-      project.run(['verify']),
-    ).completes((it) => it.exitCode.equals(0));
+    await check(sync())
+        .completes((it) => it.rewrittenFiles.deepEquals([copied]));
+    check(project.read(copied))
+        .equals(source('package:myapp/src/third_party/foo/lib/foo.dart'));
+    await check(project.run(['verify']))
+        .completes((it) => it.exitCode.equals(0));
 
     // Removing the rewrite reverses it there as well.
     project.write('vendor.yaml', 'vendored_dependencies: {}\n');
-    await check(
-      sync(),
-    ).completes((it) => it.rewrittenFiles.deepEquals([copied]));
+    await check(sync())
+        .completes((it) => it.rewrittenFiles.deepEquals([copied]));
     check(project.read(copied)).equals(source('package:foo/foo.dart'));
     await d.nothing('app/lib/src/third_party/foo').validate();
   });
@@ -720,9 +702,12 @@ root_package: myapp
 vendored_dependencies:
   ../../../test:
     package: foo
-    version: 1.0.0
-    hosted: ${project.server.url}
-    sha256: abc
+    hosted:
+      version: 1.0.0
+      url: ${project.server.url}
+      sha256: abc
+    import_rewrites: {}
+    include: []
 '''),
         d.dir('test', [d.file('a_test.dart', 'void main() {}\n')]),
       ],
@@ -731,9 +716,8 @@ vendored_dependencies:
     for (final command in ['sync', 'status', 'verify']) {
       final result = await project.run([command]);
       check(result.exitCode).equals(ExitCode.config.code);
-      check(
-        result.err,
-      ).contains('"../../../test" cannot be the name of a vendored package');
+      check(result.err)
+          .contains('"../../../test" cannot be the name of a vendored package');
     }
     await d.dir('app/test', [
       d.file('a_test.dart', 'void main() {}\n'),
@@ -747,10 +731,12 @@ vendored_dependencies:
 vendored_dependencies:
   bar:
     package: bar
-    version: 2.0.0
+    hosted:
+      version: 2.0.0
   foo:
     package: foo
-    version: 9.9.9
+    hosted:
+      version: 9.9.9
 ''',
     ).create();
 
@@ -807,9 +793,8 @@ vendored_dependencies:
     check(verify.exitCode).not((it) => it.equals(0));
     check(verify.out).contains(refusal);
     check(project.read('vendor.lock')).equals(lock);
-    check(
-      project.read('lib/src/third_party/foo/lib/foo.dart'),
-    ).not((it) => it.contains('evil'));
+    check(project.read('lib/src/third_party/foo/lib/foo.dart'))
+        .not((it) => it.contains('evil'));
 
     // A package that is not pinned yet is refused as well.
     await app(vendorYaml: vendorFoo).create();
@@ -826,13 +811,11 @@ vendored_dependencies:
     project.server.provideHashes = false;
     await app(vendorYaml: vendorFoo).create();
     await sync();
-    check(
-      project.read('vendor.lock'),
-    ).contains('sha256: ${project.server.archiveHash('foo', '1.0.0')}\n');
+    check(project.read('vendor.lock'))
+        .contains('sha256: ${project.server.archiveHash('foo', '1.0.0')}\n');
     Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-    await check(
-      project.run(['verify']),
-    ).completes((it) => it.exitCode.equals(0));
+    await check(project.run(['verify']))
+        .completes((it) => it.exitCode.equals(0));
   });
 
   group('language version', () {
@@ -859,8 +842,9 @@ vendored_dependencies:
 vendored_dependencies:
   old:
     package: old
-    version: 1.0.0
-    language_version: $languageVersion
+    hosted:
+      version: 1.0.0
+    language_version: "$languageVersion"
 ''';
 
     test('inherit writes no marker', () async {
@@ -870,9 +854,8 @@ vendored_dependencies:
         d.file('old.dart', "part 'part.dart';\n\nvoid old() {}\n"),
         d.file('marked.dart', '// @dart=2.12\nvoid marked() {}\n'),
       ]).validate();
-      check(
-        project.read('vendor.lock'),
-      ).not((it) => it.contains('language_version'));
+      check(project.read('vendor.lock'))
+          .not((it) => it.contains('language_version'));
     });
 
     test('upstream writes the language version of the package', () async {
@@ -892,18 +875,15 @@ vendored_dependencies:
     test('X.Y writes that version', () async {
       await app(vendorYaml: vendorOld('3.0')).create();
       await sync();
-      check(
-        project.read('lib/src/third_party/old/lib/old.dart'),
-      ).startsWith('// @dart=3.0\n');
+      check(project.read('lib/src/third_party/old/lib/old.dart'))
+          .startsWith('// @dart=3.0\n');
 
       // Changing the option replaces the markers.
       project.write('vendor.yaml', vendorOld('inherit'));
-      await check(
-        sync(),
-      ).completes((it) => it.packages.single.isA<PackageUpdated>());
-      check(
-        project.read('lib/src/third_party/old/lib/old.dart'),
-      ).startsWith('part ');
+      await check(sync())
+          .completes((it) => it.packages.single.isA<PackageUpdated>());
+      check(project.read('lib/src/third_party/old/lib/old.dart'))
+          .startsWith('part ');
     });
 
     test('fails when it exceeds the root SDK constraint', () async {
@@ -923,7 +903,8 @@ vendored_dependencies:
 vendored_dependencies:
   newer:
     package: newer
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 ''',
       ).create();
       final result = await project.run(['sync']);
@@ -937,9 +918,8 @@ vendored_dependencies:
         'pubspec.yaml',
         project.read('pubspec.yaml').replaceFirst('^3.5.0', '^3.8.0'),
       );
-      await check(
-        sync(),
-      ).completes((it) => it.packages.single.isA<PackageAdded>());
+      await check(sync())
+          .completes((it) => it.packages.single.isA<PackageAdded>());
     });
   });
 
@@ -955,25 +935,23 @@ vendored_dependencies:
 vendored_dependencies:
   styled:
     package: styled
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 ''';
     await app(sdk: '^3.5.0', vendorYaml: vendorYaml).create();
     await sync();
-    check(
-      project.read('lib/src/third_party/styled/lib/a.dart'),
-    ).contains('  g(\n    1,\n    2,\n  );');
+    check(project.read('lib/src/third_party/styled/lib/a.dart'))
+        .contains('  g(\n    1,\n    2,\n  );');
 
     // A new SDK constraint changes the formatting, sync applies it.
     project.write(
       'pubspec.yaml',
       project.read('pubspec.yaml').replaceFirst('^3.5.0', '^3.8.0'),
     );
-    await check(
-      sync(),
-    ).completes((it) => it.packages.single.isA<PackageUpdated>());
-    check(
-      project.read('lib/src/third_party/styled/lib/a.dart'),
-    ).contains('  g(1, 2);');
+    await check(sync())
+        .completes((it) => it.packages.single.isA<PackageUpdated>());
+    check(project.read('lib/src/third_party/styled/lib/a.dart'))
+        .contains('  g(1, 2);');
   });
 
   test('renaming the root package updates the vendored imports', () async {
@@ -984,9 +962,8 @@ vendored_dependencies:
       project.read('pubspec.yaml').replaceFirst('myapp', 'renamed'),
     );
 
-    await check(
-      sync(),
-    ).completes((it) => it.packages.single.isA<PackageUpdated>());
+    await check(sync())
+        .completes((it) => it.packages.single.isA<PackageUpdated>());
     check(
       project.read('lib/src/third_party/foo/lib/foo.dart'),
     ).contains("import 'package:renamed/src/third_party/foo/lib/src/a.dart';");
@@ -1000,17 +977,16 @@ vendored_dependencies:
 vendored_dependencies:
   bar:
     package: bar
-    version: 2.0.0
-    hosted: ${project.server.url}/
+    hosted:
+      version: 2.0.0
+      url: ${project.server.url}/
 ''',
     ).create();
     await sync();
-    check(
-      project.read('vendor.lock'),
-    ).contains('hosted: ${project.server.url}/\n');
-    await check(
-      sync(),
-    ).completes((it) => it.packages.single.isA<PackageUnchanged>());
+    check(project.read('vendor.lock'))
+        .contains('url: ${project.server.url}/\n');
+    await check(sync())
+        .completes((it) => it.packages.single.isA<PackageUnchanged>());
   });
 
   test('fails on a pubspec.yaml that cannot be read', () async {
@@ -1065,7 +1041,7 @@ vendored_dependencies:
     result = await project.run(['sync']);
     check(result.exitCode).not((it) => it.equals(0));
     check(result.err)
-      ..contains('Missing "package"')
+      ..contains('Missing key "package"')
       ..contains('line 2');
   });
 }

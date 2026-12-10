@@ -105,9 +105,8 @@ Uint8List readFile(File file, String name) {
 /// with a CR.
 void copyFolder(String from, String to, String name) {
   Directory(to).createSync(recursive: true);
-  final entities = Directory(
-    from,
-  ).listSync(recursive: true, followLinks: false);
+  final entities = Directory(from)
+      .listSync(recursive: true, followLinks: false);
   for (final entity in entities) {
     final path = p.relative(entity.path, from: from);
     final target = p.join(to, path);
@@ -170,9 +169,8 @@ void writeTextFile(File file, List<int> bytes) {
 /// line endings of the files at the same paths in [existing], see
 /// [withLineEndingsOf].
 void keepLineEndings(String folder, String existing) {
-  final entities = Directory(
-    folder,
-  ).listSync(recursive: true, followLinks: false);
+  final entities = Directory(folder)
+      .listSync(recursive: true, followLinks: false);
   for (final entity in entities) {
     final old = p.join(existing, p.relative(entity.path, from: folder));
     if (entity is! File ||

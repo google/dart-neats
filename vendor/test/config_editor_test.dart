@@ -42,7 +42,7 @@ vendored_dependencies:
   foo:
     version: 1.0.0
     package: foo
-  bar: {package: bar, version: 1.0.0}
+  bar: {package: bar, hosted: {version: 1.0.0}}
 ''', (editor) => editor.insertPatch('foo', 0, 'fix')),
       ).completes(
         (it) => it.equals('''
@@ -53,7 +53,7 @@ vendored_dependencies:
     package: foo
     patches:
       - fix
-  bar: {package: bar, version: 1.0.0}
+  bar: {package: bar, hosted: {version: 1.0.0}}
 '''),
       );
     });
@@ -63,21 +63,20 @@ vendored_dependencies:
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
     patches:
       - a # first
       - c
 ''';
-      await check(
-        edit(yaml, (editor) => editor.insertPatch('foo', 1, 'b')),
-      ).completes(
-        (it) => it.equals(
-          yaml.replaceFirst('      - c\n', '      - b\n      - c\n'),
-        ),
-      );
-      await check(
-        edit(yaml, (editor) => editor.insertPatch('foo', 2, 'd')),
-      ).completes((it) => it.equals('$yaml      - d\n'));
+      await check(edit(yaml, (editor) => editor.insertPatch('foo', 1, 'b')))
+          .completes(
+            (it) => it.equals(
+              yaml.replaceFirst('      - c\n', '      - b\n      - c\n'),
+            ),
+          );
+      await check(edit(yaml, (editor) => editor.insertPatch('foo', 2, 'd')))
+          .completes((it) => it.equals('$yaml      - d\n'));
       await check(
         edit(yaml, (editor) => editor.insertPatch('foo', 0, 'z')),
       ).completes(
@@ -92,7 +91,8 @@ vendored_dependencies:
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
     patches: []
 ''', (editor) => editor.insertPatch('foo', 0, 'fix')),
       ).completes((it) => it.contains('    patches: [fix]\n'));
@@ -101,7 +101,10 @@ vendored_dependencies:
 
   test('addDependency() and addRootRewrite() create the file', () async {
     final editor = ConfigEditor.read(project.context)
-      ..addDependency('foo', {'package': 'foo', 'version': '1.0.0'})
+      ..addDependency('foo', {
+        'package': 'foo',
+        'hosted': {'version': '1.0.0'},
+      })
       ..addRootRewrite('foo', 'foo')
       ..addDependency('my_bar', {
         'package': 'bar',
@@ -116,7 +119,8 @@ import_rewrites:
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
   my_bar:
     package: bar
     git:
@@ -137,11 +141,15 @@ vendored_dependencies:
 vendored_dependencies:
   foo: # for a fix
     package: foo
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 ''',
         (editor) {
           editor
-            ..addDependency('bar', {'package': 'bar', 'version': '2.0.0'})
+            ..addDependency('bar', {
+              'package': 'bar',
+              'hosted': {'version': '2.0.0'},
+            })
             ..addRootRewrite('bar', 'bar');
         },
       ),
@@ -153,10 +161,12 @@ import_rewrites:
 vendored_dependencies:
   bar:
     package: bar
-    version: 2.0.0
+    hosted:
+      version: 2.0.0
   foo: # for a fix
     package: foo
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 '''),
     );
   });
@@ -170,16 +180,19 @@ import_rewrites:
 vendored_dependencies:
   my_foo:
     package: foo
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
   bar:
     package: bar
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
     import_rewrites:
       foo: my_foo
       baz: baz
   baz:
     package: baz
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
     import_rewrites:
       foo: my_foo
 ''', (editor) => editor.removeDependency('my_foo')),
@@ -190,12 +203,14 @@ import_rewrites:
 vendored_dependencies:
   bar:
     package: bar
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
     import_rewrites:
       baz: baz
   baz:
     package: baz
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
     import_rewrites:
       {}
 '''),
@@ -207,7 +222,8 @@ vendored_dependencies:
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.0.0 # pinned
+    hosted:
+      version: 1.0.0 # pinned
   bar:
     package: bar
     git:
@@ -216,7 +232,7 @@ vendored_dependencies:
     await check(
       edit(yaml, (editor) {
         editor
-          ..setEntry('foo', ['version'], '1.10.0')
+          ..setEntry('foo', ['hosted', 'version'], '1.10.0')
           ..setEntry('foo', ['language_version'], 'upstream')
           ..setEntry('bar', ['git', 'ref'], 'v2');
       }),
@@ -224,9 +240,10 @@ vendored_dependencies:
       (it) => it.equals('''
 vendored_dependencies:
   foo:
-    language_version: upstream
     package: foo
-    version: 1.10.0 # pinned
+    hosted:
+      version: 1.10.0 # pinned
+    language_version: upstream
   bar:
     package: bar
     git:

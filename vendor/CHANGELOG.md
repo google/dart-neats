@@ -12,13 +12,15 @@ run `dart run vendor`.
  * Changes to vendored code are kept as patch files, listed under `patches` in
    `vendor.yaml`, and merged when the vendored package is upgraded.
  * Packages can be vendored from git repositories.
+ * An entry in `vendor.yaml` names its source with `hosted` or `git`:
+   `hosted: {version: ...}` replaces the `version` key.
  * `language_version` in `vendor.yaml` controls the `// @dart=` markers of
    vendored code.
  * Vendored code is formatted, and its `analysis_options.yaml` is replaced by
    one without lints.
  * Import rewrites cover every Dart file of the root package, and `part`,
    `part of` and `/// @docImport` directives.
- * `git` 2.32 and Dart 3.9 or newer are required.
+ * `git` 2.32 and Dart 3.13 or newer are required.
 
 ## v0.9.8
  * Bump `package:analyzer` to `^10.0.0`.

@@ -83,13 +83,11 @@ int foo() => bar();
       d.file('vendor.lock', isNot(contains('foo'))),
       d.dir('lib/src/third_party', [d.nothing('foo'), d.nothing('patch')]),
     ]).validate();
-    await check(
-      project.context.analysisErrors('.'),
-    ).completes((it) => it.equals(0));
+    await check(project.context.analysisErrors('.'))
+        .completes((it) => it.equals(0));
     await check(project.verify()).completes((it) => it.isEmpty());
-    check(
-      (await project.run(['remove', 'foo'])).err,
-    ).contains('foo is not in vendor.yaml.');
+    check((await project.run(['remove', 'foo'])).err)
+        .contains('foo is not in vendor.yaml.');
   });
 
   test('refuses to lose changes unless forced', () async {
@@ -145,13 +143,11 @@ int foo() => bar();
     check(project.read('vendor.yaml'))
       ..not((it) => it.contains('bar'))
       ..contains('  foo:\n');
-    check(
-      project.read('lib/src/third_party/foo/lib/foo.dart'),
-    ).contains("import 'package:bar/bar.dart';");
+    check(project.read('lib/src/third_party/foo/lib/foo.dart'))
+        .contains("import 'package:bar/bar.dart';");
     check(project.read('pubspec.yaml')).contains('  bar: ^1.0.0\n');
-    await check(
-      project.context.analysisErrors('.'),
-    ).completes((it) => it.equals(0));
+    await check(project.context.analysisErrors('.'))
+        .completes((it) => it.equals(0));
     await check(project.verify()).completes((it) => it.isEmpty());
   });
 

@@ -1,0 +1,10 @@
+targets:
+  $default:
+    builders:
+      json_serializable:
+        options:
+          any_map: true
+          checked: true
+          field_rename: snake
+          include_if_null: false
+          explicit_to_json: true

@@ -102,9 +102,8 @@ void main() {
     });
 
     test('patchPath()', () {
-      check(
-        patchPath('foo', 'fix-a'),
-      ).equals('lib/src/third_party/patch/foo-fix-a.patch');
+      check(patchPath('foo', 'fix-a'))
+          .equals('lib/src/third_party/patch/foo-fix-a.patch');
     });
 
     test('read() and write()', () async {
@@ -137,9 +136,8 @@ void main() {
       check(file.lastModifiedSync()).equals(modified);
 
       PatchFile(description: 'Fixes b.', diff: _diff).write(ctx, 'foo', 'fix');
-      check(
-        file.readAsStringSync(),
-      ).equals('Fixes b.\n\n$_diff'.replaceAll('\n', '\r\n'));
+      check(file.readAsStringSync())
+          .equals('Fixes b.\n\n$_diff'.replaceAll('\n', '\r\n'));
     });
 
     test('listPatchFiles() and deletePatchFiles()', () async {
@@ -193,22 +191,18 @@ void main() {
     final crLf = await tree('crlf', utf8.encode('a\r\nb\r\n'));
 
     final toLf = PatchFile(diff: await repository.diff(binary, lf));
-    await check(
-      toLf.applyTo(repository, binary),
-    ).completes((it) => it.equals(lf));
-    await check(
-      toLf.applyTo(repository, lf, reverse: true),
-    ).completes((it) => it.equals(binary));
+    await check(toLf.applyTo(repository, binary))
+        .completes((it) => it.equals(lf));
+    await check(toLf.applyTo(repository, lf, reverse: true))
+        .completes((it) => it.equals(binary));
     await check(toLf.applyTo(repository, crLf)).completes((it) => it.isNull());
 
     final toCrLf = PatchFile(diff: await repository.diff(binary, crLf));
     check(toCrLf.diff).contains('GIT binary patch');
-    await check(
-      repository.apply(binary, toCrLf.diff),
-    ).completes((it) => it.equals(crLf));
-    await check(
-      toCrLf.applyTo(repository, binary),
-    ).completes((it) => it.isNull());
+    await check(repository.apply(binary, toCrLf.diff))
+        .completes((it) => it.equals(crLf));
+    await check(toCrLf.applyTo(repository, binary))
+        .completes((it) => it.isNull());
   });
 
   test('withoutBinaryContents() drops the contents of binary files', () {

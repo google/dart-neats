@@ -51,20 +51,20 @@ Future<SyncResult> upgrade(
   final savedConfig = configFile.readAsStringSync();
   final editor = ConfigEditor.read(ctx);
   switch (dependency.source) {
-    case HostedSource(:final hostedUrl):
+    case HostedSource(:final url):
       final Version version;
       try {
         version = target != null
             ? Version.parse(target)
             : (await listVersions(
                 ctx,
-                hostedUrl ?? ctx.defaultHostedUrl,
+                url ?? ctx.defaultHostedUrl,
                 dependency.package,
               )).latest;
       } on FormatException {
         throw VendorFailure(ExitCode.usage, '"$target" is not a version.');
       }
-      editor.setEntry(name, ['version'], version.toString());
+      editor.setEntry(name, ['hosted', 'version'], version.toString());
     case GitSource():
       if (target != null) {
         editor.setEntry(name, ['git', 'ref'], target);

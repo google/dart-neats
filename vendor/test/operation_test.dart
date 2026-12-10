@@ -31,7 +31,10 @@ void main() {
     Operation(
       command: 'sync',
       name: 'foo',
-      locked: {'package': 'foo', 'version': '1.0.0'},
+      locked: {
+        'package': 'foo',
+        'hosted': {'version': '1.0.0'},
+      },
       tip: 'abc',
       applied: ['a'],
       conflict: 'b',
@@ -46,7 +49,10 @@ void main() {
     check(operation.toJson()).deepEquals({
       'command': 'sync',
       'name': 'foo',
-      'locked': {'package': 'foo', 'version': '1.0.0'},
+      'locked': {
+        'package': 'foo',
+        'hosted': {'version': '1.0.0'},
+      },
       'tip': 'abc',
       'applied': ['a'],
       'conflict': 'b',

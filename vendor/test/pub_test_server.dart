@@ -68,9 +68,9 @@ final class PubTestServer {
   /// A version that was published already is replaced.
   Future<void> add(d.DirectoryDescriptor package) async {
     final files = await _files(package.contents);
-    final pubspec =
-        jsonDecode(jsonEncode(loadYaml(utf8.decode(files['pubspec.yaml']!))))
-            as Map<String, Object?>;
+    final pubspec = jsonDecode(
+      jsonEncode(loadYaml(utf8.decode(files['pubspec.yaml']!))),
+    ) as Map<String, Object?>;
     final version = _PackageVersion(
       pubspec['name'] as String,
       Version.parse(pubspec['version'] as String),

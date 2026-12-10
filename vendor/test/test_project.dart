@@ -105,10 +105,9 @@ final class TestProject {
   /// Runs `verify` and returns the problems it reports.
   Future<List<Problem>> verify() async {
     final result = await run(['verify', '--json']);
-    final problems =
-        (Result.fromJson(jsonDecode(result.out) as Map<String, Object?>)
-                as VerifyResult)
-            .problems;
+    final problems = (Result.fromJson(
+      jsonDecode(result.out) as Map<String, Object?>,
+    ) as VerifyResult).problems;
     check(result.exitCode).equals(problems.isEmpty ? 0 : 1);
     return problems;
   }

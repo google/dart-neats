@@ -94,7 +94,8 @@ void main() {
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.0.0 # pinned
+    hosted:
+      version: 1.0.0 # pinned
 ''',
     ).create();
     await sync();
@@ -104,16 +105,14 @@ vendored_dependencies:
     project.write(fooPath, fooLibrary(one: '11'));
     project.write('lib/src/third_party/foo/lib/added.dart', '// added\n');
 
-    final result =
-        await project.runJson([
-              'patch',
-              'new',
-              'foo',
-              'change-one',
-              '-m',
-              'Makes one() return 11.\n\nSee https://example.com/issue/1\n',
-            ])
-            as PatchResult;
+    final result = await project.runJson([
+      'patch',
+      'new',
+      'foo',
+      'change-one',
+      '-m',
+      'Makes one() return 11.\n\nSee https://example.com/issue/1\n',
+    ]) as PatchResult;
     check(result.name).equals('foo');
     check(result.applied).deepEquals(['change-one']);
     check(result.conflict).isNull();
@@ -140,13 +139,13 @@ vendored_dependencies:
 vendored_dependencies:
   foo:
     package: foo
+    hosted:
+      version: 1.0.0 # pinned
     patches:
       - change-one
-    version: 1.0.0 # pinned
 ''');
-    check(
-      project.read('vendor.lock'),
-    ).contains('    patches:\n      - change-one\n');
+    check(project.read('vendor.lock'))
+        .contains('    patches:\n      - change-one\n');
     // The files in the folder are what they were.
     check(project.read(fooPath)).equals(fooLibrary(one: '11'));
 
@@ -160,9 +159,8 @@ vendored_dependencies:
   test('a patch from a git that compresses differently is kept', () async {
     const path = 'lib/src/third_party/patch/foo-add-data.patch';
     project.write(fooPath, fooLibrary(one: '11'));
-    File(
-      d.path('app/lib/src/third_party/foo/lib/data.bin'),
-    ).writeAsBytesSync([for (var i = 0; i < 600; i++) i % 256]);
+    File(d.path('app/lib/src/third_party/foo/lib/data.bin'))
+        .writeAsBytesSync([for (var i = 0; i < 600; i++) i % 256]);
     await patch(['new', 'foo', 'add-data']);
     final written = project.read(path);
 
@@ -201,9 +199,8 @@ vendored_dependencies:
         (match) => '${match[1]}${match[2] == '0' ? '1' : '0'}',
       ),
     );
-    check(
-      (await verifyProblems()).single.message,
-    ).equals('Patch add-data of foo does not apply.');
+    check((await verifyProblems()).single.message)
+        .equals('Patch add-data of foo does not apply.');
   });
 
   test('patches hold text with LF, and bytes that are not UTF-8', () async {
@@ -222,7 +219,8 @@ vendored_dependencies:
 vendored_dependencies:
   data:
     package: data
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 ''');
     await sync();
     for (final name in ['crlf.txt', 'latin.txt']) {
@@ -234,9 +232,8 @@ vendored_dependencies:
     }
     await patch(['new', 'data', 'upper']);
     check(
-        File(
-          d.path('app/lib/src/third_party/patch/data-upper.patch'),
-        ).readAsStringSync(encoding: latin1),
+        File(d.path('app/lib/src/third_party/patch/data-upper.patch'))
+            .readAsStringSync(encoding: latin1),
       )
       ..contains('\n-one\n+ONE\n two\rthree\n four\n')
       ..endsWith('\n-one\n+ONE\n caf\u00E9\n')
@@ -267,9 +264,8 @@ vendored_dependencies:
       fooLibrary(one: '11', four: '44').replaceAll('\n', '\r\n'),
     );
     await patch(['new', 'foo', 'change-four']);
-    check(
-      project.read(second),
-    ).contains('\n-int four() => 4;\n+int four() => 44;\n');
+    check(project.read(second))
+        .contains('\n-int four() => 4;\n+int four() => 44;\n');
     check(project.read(second)).not((it) => it.contains('\r'));
 
     // Files that are written again keep CR LF.
@@ -279,17 +275,14 @@ vendored_dependencies:
     );
     project.write(second, project.read(second).replaceAll('\n', '\r\n'));
     await patch(['fixup', 'foo']);
-    check(
-      project.read(second),
-    ).contains('\r\n-int four() => 4;\r\n+int four() => 444;\r\n');
+    check(project.read(second))
+        .contains('\r\n-int four() => 4;\r\n+int four() => 444;\r\n');
     await patch(['pop', 'foo']);
-    check(
-      project.read(fooPath),
-    ).equals(fooLibrary(one: '11').replaceAll('\n', '\r\n'));
+    check(project.read(fooPath))
+        .equals(fooLibrary(one: '11').replaceAll('\n', '\r\n'));
     await patch(['push', 'foo']);
-    check(
-      project.read(fooPath),
-    ).equals(fooLibrary(one: '11', four: '444').replaceAll('\n', '\r\n'));
+    check(project.read(fooPath))
+        .equals(fooLibrary(one: '11', four: '444').replaceAll('\n', '\r\n'));
     check(project.read(first)).startsWith('Makes one() return 11.\r\n\r\n');
     check(project.read('vendor.lock')).contains('\r\n');
 
@@ -318,7 +311,8 @@ vendored_dependencies:
 vendored_dependencies:
   cr:
     package: cr
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 ''');
     await sync();
 
@@ -387,7 +381,8 @@ new file mode 100755
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
     patches:
       - add-script
 ''');
@@ -419,26 +414,22 @@ vendored_dependencies:
     project.write(fooPath, fooLibrary(one: '11'));
     await patch(['new', 'foo', 'first']);
     project.write(fooPath, fooLibrary(one: '11', four: '44'));
-    check(
-      (await patch(['new', 'foo', 'second'])).applied,
-    ).deepEquals(['first', 'second']);
+    check((await patch(['new', 'foo', 'second'])).applied)
+        .deepEquals(['first', 'second']);
 
     await patch(['pop', 'foo']);
     project.write('lib/src/third_party/foo/lib/extra.dart', '// extra\n');
-    check(
-      (await patch(['new', 'foo', 'between'])).applied,
-    ).deepEquals(['first', 'between']);
+    check((await patch(['new', 'foo', 'between'])).applied)
+        .deepEquals(['first', 'between']);
     check(project.read('vendor.yaml')).contains(
       '    patches:\n      - first\n      - between\n      - second\n',
     );
     // A patch without description is the output of git diff.
-    check(
-      project.read('lib/src/third_party/patch/foo-between.patch'),
-    ).startsWith('diff --git a/lib/extra.dart b/lib/extra.dart\n');
+    check(project.read('lib/src/third_party/patch/foo-between.patch'))
+        .startsWith('diff --git a/lib/extra.dart b/lib/extra.dart\n');
 
-    check(
-      (await patch(['push', 'foo'])).applied,
-    ).deepEquals(['first', 'between', 'second']);
+    check((await patch(['push', 'foo'])).applied)
+        .deepEquals(['first', 'between', 'second']);
     check(project.read(fooPath)).equals(fooLibrary(one: '11', four: '44'));
     await check(verifyProblems()).completes((it) => it.isEmpty());
   });
@@ -481,10 +472,12 @@ vendored_dependencies:
 vendored_dependencies:
   foo:
     package: foo
-    version: 1.1.0
+    hosted:
+      version: 1.1.0
   bar:
     package: bar
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 ''');
     for (final arguments in [
       ['new', 'foo', 'slug'],
@@ -530,18 +523,15 @@ vendored_dependencies:
 
     check((await patch(['pop', 'foo'])).applied).deepEquals(['first']);
     check(project.read(fooPath)).equals(fooLibrary(one: '11'));
-    check(
-      project.read('vendor.lock'),
-    ).contains('    patches:\n      - first\n');
+    check(project.read('vendor.lock'))
+        .contains('    patches:\n      - first\n');
     check(project.read('vendor.lock')).not((it) => it.contains('second'));
     // The patch stays in vendor.yaml and keeps its file.
     check(project.read('vendor.yaml')).contains('      - second\n');
-    check(
-      project.read('lib/src/third_party/patch/foo-second.patch'),
-    ).equals(second);
-    check(
-      (await verifyProblems()).map((p) => p.message),
-    ).deepEquals(['For foo, patch second is not applied.']);
+    check(project.read('lib/src/third_party/patch/foo-second.patch'))
+        .equals(second);
+    check((await verifyProblems()).map((p) => p.message))
+        .deepEquals(['For foo, patch second is not applied.']);
     final status = await packageStatus();
     check(status.state).equals(PackageState.outOfDate);
     check(status.patches.map((p) => (p.slug, p.state))).deepEquals([
@@ -557,9 +547,8 @@ vendored_dependencies:
     check(result.err).contains('No patch of foo is applied.');
 
     check((await patch(['push', 'foo'])).applied).deepEquals(['first']);
-    check(
-      (await patch(['push', 'foo'])).applied,
-    ).deepEquals(['first', 'second']);
+    check((await patch(['push', 'foo'])).applied)
+        .deepEquals(['first', 'second']);
     check(project.read(fooPath)).equals(fooLibrary(one: '11', four: '44'));
     check(project.read('vendor.lock')).equals(lock);
     await check(verifyProblems()).completes((it) => it.isEmpty());
@@ -606,14 +595,12 @@ vendored_dependencies:
     await patch(['pop', 'foo']);
     project.write(fooPath, fooLibrary(one: '111'));
     await patch(['fixup', 'foo']);
-    check(
-      (await patch(['push', 'foo'])).applied,
-    ).deepEquals(['first', 'second']);
+    check((await patch(['push', 'foo'])).applied)
+        .deepEquals(['first', 'second']);
 
     check(project.read(fooPath)).equals(fooLibrary(one: '111', four: '44'));
-    check(
-      project.read('lib/src/third_party/patch/foo-first.patch'),
-    ).contains('+int one() => 111;\n');
+    check(project.read('lib/src/third_party/patch/foo-first.patch'))
+        .contains('+int one() => 111;\n');
     await check(verifyProblems()).completes((it) => it.isEmpty());
     // The patches apply exactly, with or without scratch repository.
     Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
@@ -707,22 +694,20 @@ vendored_dependencies:
       );
       final result =
           await project.runJson(['patch', 'list', 'foo']) as PatchListResult;
-      check(
-        result.patches.map((p) => (p.slug, p.state, p.summary)),
-      ).deepEquals([
-        ('first', PatchState.applied, 'Changes one().'),
-        ('second', PatchState.conflict, ''),
-        ('third', PatchState.unapplied, ''),
-      ]);
+      check(result.patches.map((p) => (p.slug, p.state, p.summary)))
+          .deepEquals([
+            ('first', PatchState.applied, 'Changes one().'),
+            ('second', PatchState.conflict, ''),
+            ('third', PatchState.unapplied, ''),
+          ]);
     });
 
     test('continue refuses files with conflict markers', () async {
       await patch(['push', 'foo'], exitCode: 1);
       final result = await project.run(['continue']);
       check(result.exitCode).not((it) => it.equals(0));
-      check(
-        result.err,
-      ).contains('lib/src/third_party/foo/lib/foo.dart still has conflict');
+      check(result.err)
+          .contains('lib/src/third_party/foo/lib/foo.dart still has conflict');
     });
 
     test('continue takes the folder as the resolution', () async {
@@ -732,17 +717,14 @@ vendored_dependencies:
       final result = await project.runJson(['continue']) as PatchResult;
       check(result.applied).deepEquals(['first', 'second']);
       check(result.conflict).isNull();
-      check(
-        project.read('lib/src/third_party/patch/foo-second.patch'),
-      ).contains('-int one() => 12;\n+int one() => 12 + 1;\n');
+      check(project.read('lib/src/third_party/patch/foo-second.patch'))
+          .contains('-int one() => 12;\n+int one() => 12 + 1;\n');
       await d.nothing('app/.dart_tool/vendor/operation.json').validate();
 
-      check(
-        (await patch(['push', 'foo'])).applied,
-      ).deepEquals(['first', 'second', 'third']);
-      check(
-        project.read(fooPath),
-      ).equals(fooLibrary(one: '12 + 1', four: '44'));
+      check((await patch(['push', 'foo'])).applied)
+          .deepEquals(['first', 'second', 'third']);
+      check(project.read(fooPath))
+          .equals(fooLibrary(one: '12 + 1', four: '44'));
       await check(verifyProblems()).completes((it) => it.isEmpty());
     });
 
@@ -751,16 +733,14 @@ vendored_dependencies:
       final result = await project.runJson(['abort']) as AbortResult;
       check(result.name).equals('foo');
       check(project.read(fooPath)).equals(fooLibrary(one: '12'));
-      check(
-        (await packageStatus()).patches.map((p) => (p.slug, p.state)),
-      ).deepEquals([
-        ('first', PatchState.applied),
-        ('second', PatchState.unapplied),
-        ('third', PatchState.unapplied),
-      ]);
-      check(
-        (await project.runJson(['status']) as StatusResult).conflict,
-      ).isNull();
+      check((await packageStatus()).patches.map((p) => (p.slug, p.state)))
+          .deepEquals([
+            ('first', PatchState.applied),
+            ('second', PatchState.unapplied),
+            ('third', PatchState.unapplied),
+          ]);
+      check((await project.runJson(['status']) as StatusResult).conflict)
+          .isNull();
 
       for (final command in ['continue', 'abort']) {
         final none = await project.run([command]);
@@ -785,7 +765,8 @@ import_rewrites:
 vendored_dependencies:
   foo:
     package: foo
-    version: $version
+    hosted:
+      version: $version
     patches:
       - change-one
       - add-extra
@@ -795,9 +776,8 @@ $more''');
       test('patches are merged into the new version '
           '${withCache ? 'with' : 'without'} scratch repository', () async {
         if (!withCache) {
-          Directory(
-            d.path('app/.dart_tool/vendor'),
-          ).deleteSync(recursive: true);
+          Directory(d.path('app/.dart_tool/vendor'))
+              .deleteSync(recursive: true);
         }
         final before = project.read(
           'lib/src/third_party/patch/foo-change-one.patch',
@@ -830,7 +810,7 @@ $more''');
       project.write('lib/myapp.dart', "import 'package:foo/foo.dart';\n");
       setVersion(
         '1.2.0',
-        more: '  bar:\n    package: bar\n    version: 1.0.0\n',
+        more: '  bar:\n    package: bar\n    hosted:\n      version: 1.0.0\n',
       );
 
       final stopped =
@@ -852,9 +832,8 @@ $more''');
       project.write(fooPath, fooLibrary(one: '0 + 11'));
       final result = await project.runJson(['continue']) as SyncResult;
       check(result.conflict).isNull();
-      check(
-        result.packages.map((p) => (p.name, p.runtimeType)),
-      ).deepEquals([('foo', PackageUpdated), ('bar', PackageAdded)]);
+      check(result.packages.map((p) => (p.name, p.runtimeType)))
+          .deepEquals([('foo', PackageUpdated), ('bar', PackageAdded)]);
       check(result.rewrittenFiles).deepEquals(['lib/myapp.dart']);
 
       check(project.read(fooPath)).equals(fooLibrary(one: '0 + 11'));
@@ -897,12 +876,10 @@ $more''');
       setVersion('1.3.0');
 
       check((await sync()).packages.single).isA<PackageUpdated>();
-      check(
-        project.warnings.single,
-      ).contains('Patch change-one of foo changes nothing');
-      check(
-        project.read('lib/src/third_party/patch/foo-change-one.patch'),
-      ).equals('Changes one().\n\n');
+      check(project.warnings.single)
+          .contains('Patch change-one of foo changes nothing');
+      check(project.read('lib/src/third_party/patch/foo-change-one.patch'))
+          .equals('Changes one().\n\n');
       check(project.read(fooPath)).equals(fooLibrary(one: '11'));
       await check(verifyProblems()).completes((it) => it.isEmpty());
 
@@ -943,9 +920,8 @@ $more''');
       // The tree is the same, the patch files are rewritten.
       await sync();
       check(project.read(fooPath)).equals(fooLibrary(one: '11'));
-      check(
-        project.read('vendor.lock'),
-      ).contains('patches:\n      - add-extra\n      - change-one\n');
+      check(project.read('vendor.lock'))
+          .contains('patches:\n      - add-extra\n      - change-one\n');
       await check(verifyProblems()).completes((it) => it.isEmpty());
     });
 
@@ -964,18 +940,16 @@ $more''');
     });
 
     test('a missing patch file is an error', () async {
-      File(
-        d.path('app/lib/src/third_party/patch/foo-add-extra.patch'),
-      ).deleteSync();
+      File(d.path('app/lib/src/third_party/patch/foo-add-extra.patch'))
+          .deleteSync();
       final result = await project.run(['sync']);
       check(result.exitCode).not((it) => it.equals(0));
       check(result.err).contains(
         'Patch add-extra of foo has no file '
         'lib/src/third_party/patch/foo-add-extra.patch.',
       );
-      check(
-        (await verifyProblems()).single.message,
-      ).contains('Patch add-extra of foo has no file');
+      check((await verifyProblems()).single.message)
+          .contains('Patch add-extra of foo has no file');
     });
 
     test('a patch that does not apply is reported by verify', () async {
@@ -985,9 +959,8 @@ $more''');
             .read('lib/src/third_party/patch/foo-change-one.patch')
             .replaceFirst('-int one() => 1;', '-int one() => 100;'),
       );
-      check(
-        (await verifyProblems()).single.message,
-      ).equals('Patch change-one of foo does not apply.');
+      check((await verifyProblems()).single.message)
+          .equals('Patch change-one of foo does not apply.');
     });
 
     test('patch files with CRLF line endings apply', () async {
@@ -1039,7 +1012,8 @@ void h(int a) {}
 vendored_dependencies:
   styled:
     package: styled
-    version: 1.0.0
+    hosted:
+      version: 1.0.0
 ''');
       await sync();
       // A patch whose context is code that the formatter treats differently.
@@ -1056,9 +1030,8 @@ vendored_dependencies:
     test('sync merges the patches', () async {
       check((await verifyProblems()).single.name).equals('styled');
       check((await sync()).packages.single).isA<PackageUpdated>();
-      check(
-        project.read('lib/src/third_party/styled/lib/a.dart'),
-      ).contains('  g(1, 2);\n  // one\n  // two\n  h(1);\n');
+      check(project.read('lib/src/third_party/styled/lib/a.dart'))
+          .contains('  g(1, 2);\n  // one\n  // two\n  h(1);\n');
       await check(verifyProblems()).completes((it) => it.isEmpty());
     });
 
@@ -1072,9 +1045,8 @@ vendored_dependencies:
 
       final forced = await project.runJson(['sync', '--force']) as SyncResult;
       check(forced.packages.single).isA<PackageUpdated>();
-      check(
-        project.read('lib/src/third_party/styled/lib/a.dart'),
-      ).contains('  g(1, 2);\n  // one\n  // two\n  h(1);\n');
+      check(project.read('lib/src/third_party/styled/lib/a.dart'))
+          .contains('  g(1, 2);\n  // one\n  // two\n  h(1);\n');
       await check(verifyProblems()).completes((it) => it.isEmpty());
     });
   });

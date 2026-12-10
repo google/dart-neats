@@ -63,26 +63,19 @@ final class Stack {
 }
 
 /// A patch in a [Stack].
-final class StackPatch {
+final class StackPatch({
   /// Name of the patch.
-  final String slug;
+  required final String slug,
 
   /// Commit whose difference to its parent is the patch.
-  final String commit;
+  required final String commit,
 
   /// Tree of [commit].
-  final String tree;
+  required final String tree,
 
   /// Tree of the parent of [commit], what the patch applies to.
-  final String parentTree;
-
-  StackPatch({
-    required this.slug,
-    required this.commit,
-    required this.tree,
-    required this.parentTree,
-  });
-}
+  required final String parentTree,
+});
 
 /// Outcome of applying patches to a [Stack].
 sealed class StackOutcome {

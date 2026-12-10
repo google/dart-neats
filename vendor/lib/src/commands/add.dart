@@ -143,7 +143,7 @@ Future<AddResult> _add(
     );
   }
 
-  final source =
+  final Source source =
       git ??
       HostedSource(
         version ??
@@ -226,7 +226,10 @@ Future<AddResult> _add(
   final editor = ConfigEditor.read(ctx)
     ..addDependency(name, {
       'package': package,
-      ...source.toJson(),
+      if (source is GitSource)
+        'git': source.toJson()
+      else
+        'hosted': source.toJson(),
       if (rewrites.isNotEmpty) 'import_rewrites': rewrites,
     });
   if (rewrite) {

@@ -16,13 +16,11 @@ import 'dart:convert' show Utf8Decoder, latin1, utf8;
 import 'dart:io' show Process;
 
 /// Outcome of a process started with [runProcess].
-final class ProcessOutput {
-  final int exitCode;
-  final String stdout;
-  final String stderr;
-
-  ProcessOutput(this.exitCode, this.stdout, this.stderr);
-}
+final class ProcessOutput(
+  final int exitCode,
+  final String stdout,
+  final String stderr,
+);
 
 /// Runs [executable] with [arguments] and waits for it to exit.
 ///

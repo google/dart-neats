@@ -62,9 +62,8 @@ void main() {
           ),
       });
     }
-    check(
-      project.server.requests,
-    ).deepEquals(['api/packages/foo', 'api/packages/foo']);
+    check(project.server.requests)
+        .deepEquals(['api/packages/foo', 'api/packages/foo']);
   });
 
   test('listVersions() without archive hashes', () async {
@@ -74,30 +73,28 @@ void main() {
       project.server.url,
       'foo',
     );
-    check(
-      listing.versions.values.map((v) => v.archiveSha256),
-    ).every((it) => it.isNull());
+    check(listing.versions.values.map((v) => v.archiveSha256))
+        .every((it) => it.isNull());
   });
 
   test('listVersions() with an archive that is not downloaded', () async {
     for (final archiveUrl in ['/archives/foo-1.0.0.tar.gz', 'file:///foo']) {
       project.server.archiveUrl = archiveUrl;
-      await check(
-        listVersions(project.context, project.server.url, 'foo'),
-      ).throws<VendorFailure>(
-        (it) => it.message.contains('Unable to understand the versions of foo'),
-      );
+      await check(listVersions(project.context, project.server.url, 'foo'))
+          .throws<VendorFailure>(
+            (it) =>
+                it.message.contains('Unable to understand the versions of foo'),
+          );
     }
   });
 
   test('listVersions() of a package that does not exist', () async {
-    await check(
-      listVersions(project.context, project.server.url, 'missing'),
-    ).throws<VendorFailure>(
-      (it) => it.message.contains(
-        'Package missing does not exist on ${project.server.url}.',
-      ),
-    );
+    await check(listVersions(project.context, project.server.url, 'missing'))
+        .throws<VendorFailure>(
+          (it) => it.message.contains(
+            'Package missing does not exist on ${project.server.url}.',
+          ),
+        );
   });
 
   test('downloadArchive()', () async {
@@ -106,9 +103,8 @@ void main() {
       project.server.url.resolve('/archives/foo-1.0.0.tar.gz'),
     );
     check(archive).deepEquals(project.server.archive('foo', '1.0.0'));
-    check(
-      archiveSha256(archive),
-    ).equals(project.server.archiveHash('foo', '1.0.0'));
+    check(archiveSha256(archive))
+        .equals(project.server.archiveHash('foo', '1.0.0'));
   });
 
   test('downloadArchive() of an archive that does not exist', () async {

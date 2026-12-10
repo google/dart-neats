@@ -38,9 +38,8 @@ void main() {
     for (final MapEntry(key: name, value: dependency)
         in config.dependencies.entries) {
       check(lock.dependencies[name]!.differences(dependency)).isEmpty();
-      check(
-        Directory('example/lib/src/third_party/$name/lib').existsSync(),
-      ).isTrue();
+      check(Directory('example/lib/src/third_party/$name/lib').existsSync())
+          .isTrue();
       for (final slug in dependency.patches) {
         final patch = PatchFile.parse(
           File('example/${patchPath(name, slug)}').readAsBytesSync(),
