@@ -101,6 +101,28 @@ void main() {
     ]).validate();
   });
 
+  test('rewrites a Dart file that is not UTF-8', () async {
+    await d.dir('upstream', [
+      d.file('pubspec.yaml', pubspec),
+      d.dir('lib', [
+        d.file('foo.dart', [
+          ..."// caf".codeUnits,
+          0xE9,
+          ..."\nimport 'package:foo/src/a.dart';\n".codeUnits,
+        ]),
+      ]),
+    ]).create();
+
+    await build();
+    await d
+        .file(
+          'output/lib/foo.dart',
+          '// caf\u{FFFD}\n'
+              "import 'package:myapp/src/third_party/foo/lib/src/a.dart';\n",
+        )
+        .validate();
+  });
+
   test('include selects files with globs', () async {
     await d.dir('upstream', [
       d.file('pubspec.yaml', pubspec),
