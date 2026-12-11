@@ -383,7 +383,7 @@ void main() {
             _file('a/b.txt', [1]),
           ]),
         ),
-        'FileSystemException',
+        'Creation failed',
       ),
     };
     var count = 0;
