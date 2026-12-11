@@ -18,8 +18,8 @@ import 'dart:io' show Directory, File;
 import 'package:path/path.dart' as p;
 
 import 'context.dart';
-import 'git.dart';
-import 'line_endings.dart';
+import 'repository.dart';
+import 'util/line_endings.dart';
 
 /// Folder holding the patch files, relative to the root package.
 const patchFolder = '$thirdPartyFolder/patch';

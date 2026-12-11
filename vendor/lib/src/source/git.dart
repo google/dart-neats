@@ -16,10 +16,10 @@ import 'dart:io' show FileSystemEntity;
 
 import 'package:path/path.dart' as p;
 
-import '../config.dart';
 import '../context.dart';
-import '../exceptions.dart';
-import '../git.dart';
+import '../model/config.dart';
+import '../repository.dart';
+import '../util/exceptions.dart';
 
 final _commitId = RegExp(r'^[0-9a-f]{7,40}$');
 

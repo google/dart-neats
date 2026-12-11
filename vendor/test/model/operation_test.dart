@@ -15,9 +15,9 @@
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
-import 'package:vendor/src/operation.dart';
+import 'package:vendor/src/model/operation.dart';
 
-import 'test_project.dart';
+import '../test_project.dart';
 
 void main() {
   test('an operation is saved, read and cleared', () async {

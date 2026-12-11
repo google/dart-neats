@@ -16,13 +16,13 @@ import 'dart:io' show File;
 
 import 'package:pub_semver/pub_semver.dart' show Version;
 
-import '../config.dart';
 import '../config_editor.dart';
 import '../context.dart';
-import '../exceptions.dart';
+import '../model/config.dart';
+import '../model/result.dart';
 import '../project.dart';
-import '../result.dart';
 import '../source/hosted.dart';
+import '../util/exceptions.dart';
 import 'sync.dart';
 
 /// Changes what the vendored folder [name] is pinned to, then syncs.

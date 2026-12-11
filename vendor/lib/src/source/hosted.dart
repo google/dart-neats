@@ -25,8 +25,8 @@ import 'package:pub_semver/pub_semver.dart' show Version;
 import 'package:retry/retry.dart' show retry;
 
 import '../context.dart';
-import '../exceptions.dart';
-import '../process.dart';
+import '../util/exceptions.dart';
+import '../util/process.dart';
 import '../version.dart';
 
 const _userAgent =

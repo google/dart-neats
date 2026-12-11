@@ -15,12 +15,12 @@
 import 'dart:convert' show jsonEncode;
 
 import 'context.dart';
-import 'exceptions.dart';
-import 'git.dart';
-import 'lock.dart';
-import 'operation.dart';
+import 'model/lock.dart';
+import 'model/operation.dart';
 import 'patch_file.dart';
 import 'project.dart';
+import 'repository.dart';
+import 'util/exceptions.dart';
 
 /// Ref of the last commit of the stack that is applied to a vendored folder.
 const appliedRef = 'refs/vendor/applied';

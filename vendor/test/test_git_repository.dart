@@ -15,7 +15,7 @@
 import 'dart:io' show Directory, Platform;
 
 import 'package:test_descriptor/test_descriptor.dart' as d;
-import 'package:vendor/src/git.dart';
+import 'package:vendor/src/repository.dart';
 
 /// A git repository in the sandbox to vendor packages from.
 final class TestGitRepository {

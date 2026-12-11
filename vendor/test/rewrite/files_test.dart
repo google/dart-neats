@@ -15,7 +15,7 @@
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
-import 'package:vendor/src/files.dart';
+import 'package:vendor/src/rewrite/files.dart';
 
 void main() {
   test('listDartFiles', () async {

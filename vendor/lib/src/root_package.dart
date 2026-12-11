@@ -20,9 +20,9 @@ import 'package:pubspec_parse/pubspec_parse.dart' show Pubspec;
 import 'package:yaml/yaml.dart'
     show YamlException, YamlMap, YamlNode, loadYamlNode;
 
-import 'config.dart';
 import 'context.dart';
-import 'exceptions.dart';
+import 'model/config.dart';
+import 'util/exceptions.dart';
 
 /// The package that vendored packages are copied into.
 final class RootPackage {

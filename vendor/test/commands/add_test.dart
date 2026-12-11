@@ -15,9 +15,9 @@
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
-import 'package:vendor/src/config.dart';
+import 'package:vendor/src/model/config.dart';
+import 'package:vendor/src/model/result.dart';
 import 'package:vendor/src/pub.dart';
-import 'package:vendor/src/result.dart';
 
 import '../pub_test_server.dart';
 import '../test_git_repository.dart';

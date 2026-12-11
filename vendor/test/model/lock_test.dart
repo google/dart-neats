@@ -16,8 +16,8 @@ import 'package:checked_yaml/checked_yaml.dart' show ParsedYamlException;
 import 'package:checks/checks.dart';
 import 'package:pub_semver/pub_semver.dart' show Version;
 import 'package:test/test.dart';
-import 'package:vendor/src/config.dart';
-import 'package:vendor/src/lock.dart';
+import 'package:vendor/src/model/config.dart';
+import 'package:vendor/src/model/lock.dart';
 import 'package:vendor/src/version.dart';
 
 void main() {

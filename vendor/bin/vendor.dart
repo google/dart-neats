@@ -14,8 +14,8 @@
 
 import 'dart:io' show exitCode, stderr;
 
-import 'package:vendor/src/cli.dart' show runVendor;
-import 'package:vendor/src/exceptions.dart' show ExitCode;
+import 'package:vendor/src/cli/cli.dart' show runVendor;
+import 'package:vendor/src/util/exceptions.dart' show ExitCode;
 
 Future<void> main(List<String> arguments) async {
   try {

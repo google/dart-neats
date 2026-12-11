@@ -17,9 +17,9 @@ import 'dart:io' show Directory, Link;
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
-import 'package:vendor/src/exceptions.dart';
-import 'package:vendor/src/lock.dart';
-import 'package:vendor/src/result.dart';
+import 'package:vendor/src/model/lock.dart';
+import 'package:vendor/src/model/result.dart';
+import 'package:vendor/src/util/exceptions.dart';
 
 import '../test_git_repository.dart';
 import '../test_project.dart';

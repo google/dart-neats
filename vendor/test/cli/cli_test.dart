@@ -18,10 +18,10 @@ import 'dart:io' show File, Platform, Process;
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
-import 'package:vendor/src/cli.dart';
+import 'package:vendor/src/cli/cli.dart';
 import 'package:vendor/src/version.dart';
 
-import 'test_project.dart';
+import '../test_project.dart';
 
 void main() {
   late TestProject project;

@@ -19,12 +19,12 @@ import 'package:pub_semver/pub_semver.dart' show Version;
 import 'package:pubspec_parse/pubspec_parse.dart' show Pubspec;
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
-import 'package:vendor/src/config.dart';
-import 'package:vendor/src/exceptions.dart';
-import 'package:vendor/src/mechanical.dart';
+import 'package:vendor/src/model/config.dart';
+import 'package:vendor/src/rewrite/mechanical.dart';
+import 'package:vendor/src/util/exceptions.dart';
 
-import 'checks_ext.dart';
-import 'test_project.dart';
+import '../checks_ext.dart';
+import '../test_project.dart';
 
 void main() {
   late TestProject project;

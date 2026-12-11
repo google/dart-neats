@@ -15,13 +15,13 @@
 import 'dart:convert' show jsonEncode;
 import 'dart:io' show File;
 
-import '../config.dart';
 import '../config_editor.dart';
 import '../context.dart';
-import '../exceptions.dart';
+import '../model/config.dart';
+import '../model/result.dart';
 import '../project.dart';
 import '../pub.dart';
-import '../result.dart';
+import '../util/exceptions.dart';
 import 'sync.dart';
 
 /// Stops vendoring the package in the folder [name].

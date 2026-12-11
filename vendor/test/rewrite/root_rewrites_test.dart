@@ -15,9 +15,9 @@
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
-import 'package:vendor/src/root_rewrites.dart';
+import 'package:vendor/src/rewrite/root_rewrites.dart';
 
-import 'test_project.dart';
+import '../test_project.dart';
 
 void main() {
   late TestProject project;

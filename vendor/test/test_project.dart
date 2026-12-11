@@ -19,9 +19,9 @@ import 'package:checks/checks.dart';
 import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
-import 'package:vendor/src/cli.dart';
+import 'package:vendor/src/cli/cli.dart';
 import 'package:vendor/src/context.dart';
-import 'package:vendor/src/result.dart';
+import 'package:vendor/src/model/result.dart';
 
 import 'pub_test_server.dart';
 

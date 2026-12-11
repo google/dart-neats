@@ -15,10 +15,10 @@
 import 'dart:convert' show utf8;
 import 'dart:io' show File;
 
-import 'context.dart';
+import '../context.dart';
+import '../root_package.dart';
 import 'files.dart';
 import 'rewrite.dart';
-import 'root_package.dart';
 
 /// Applies a change of the `import_rewrites` of the root package.
 ///

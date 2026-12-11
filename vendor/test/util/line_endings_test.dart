@@ -18,10 +18,10 @@ import 'dart:io' show Directory, File, Link, Platform;
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
-import 'package:vendor/src/exceptions.dart';
-import 'package:vendor/src/line_endings.dart';
+import 'package:vendor/src/util/exceptions.dart';
+import 'package:vendor/src/util/line_endings.dart';
 
-import 'checks_ext.dart';
+import '../checks_ext.dart';
 
 void main() {
   test('toLf() removes the CRs before a line end', () {

@@ -17,12 +17,12 @@ import 'dart:io' show Directory, File;
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
-import 'package:vendor/src/exceptions.dart';
-import 'package:vendor/src/result.dart';
+import 'package:vendor/src/model/result.dart';
+import 'package:vendor/src/util/exceptions.dart';
 import 'package:vendor/src/version.dart';
 
-import '../pub_test_server.dart' show archiveOf;
 import '../checks_ext.dart';
+import '../pub_test_server.dart' show archiveOf;
 import '../test_project.dart';
 
 void main() {

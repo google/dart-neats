@@ -14,10 +14,6 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
-import 'git.dart' show FileChange;
-
-export 'git.dart' show FileChange, FileChangeKind;
-
 part 'result.g.dart';
 
 /// Outcome of a command, printed as JSON when `--json` is given.
@@ -416,4 +412,23 @@ final class const PackageStatus({
       _$PackageStatusFromJson(json);
 
   Map<String, Object?> toJson() => _$PackageStatusToJson(this);
+}
+
+/// How a file differs between two trees.
+enum FileChangeKind { added, modified, deleted }
+
+/// A file that differs between two trees.
+@JsonSerializable()
+final class FileChange(
+  /// Path relative to the root of the trees, with `/` as separator.
+  final String path,
+  final FileChangeKind kind,
+) {
+  factory FileChange.fromJson(Map<String, Object?> json) =>
+      _$FileChangeFromJson(json);
+
+  Map<String, Object?> toJson() => _$FileChangeToJson(this);
+
+  @override
+  String toString() => '${kind.name} $path';
 }

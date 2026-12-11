@@ -17,7 +17,7 @@ import 'dart:io' show File;
 
 import 'package:json_annotation/json_annotation.dart';
 
-import 'context.dart';
+import '../context.dart';
 
 part 'operation.g.dart';
 

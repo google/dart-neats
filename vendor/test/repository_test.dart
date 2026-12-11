@@ -18,7 +18,7 @@ import 'package:checks/checks.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
-import 'package:vendor/src/git.dart';
+import 'package:vendor/src/repository.dart';
 
 void main() {
   late Repository repository;

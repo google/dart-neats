@@ -12,17 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import '../config.dart';
 import '../config_editor.dart';
 import '../context.dart';
-import '../exceptions.dart';
-import '../git.dart';
-import '../lock.dart';
-import '../operation.dart';
+import '../model/config.dart';
+import '../model/lock.dart';
+import '../model/operation.dart';
+import '../model/result.dart';
 import '../patch_file.dart';
 import '../project.dart';
-import '../result.dart';
+import '../repository.dart';
 import '../stack.dart';
+import '../util/exceptions.dart';
 import 'sync.dart' show uncapturedChanges;
 
 /// Captures the changes in the vendored folder [name] that are not in a patch

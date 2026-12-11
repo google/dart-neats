@@ -21,8 +21,8 @@ import 'package:pub_semver/pub_semver.dart'
 import 'package:yaml_edit/yaml_edit.dart' show YamlEditor;
 
 import 'context.dart';
-import 'exceptions.dart';
-import 'process.dart';
+import 'util/exceptions.dart';
+import 'util/process.dart';
 
 /// The `dart pub` and `dart analyze` commands, run in the root package.
 ///

@@ -13,8 +13,8 @@
 // limitations under the License.
 
 import 'package:checks/checks.dart';
-import 'package:vendor/src/exceptions.dart';
-import 'package:vendor/src/result.dart';
+import 'package:vendor/src/model/result.dart';
+import 'package:vendor/src/util/exceptions.dart';
 
 extension VendorFailureChecks on Subject<VendorFailure> {
   Subject<String> get message => has((e) => e.message, 'message');

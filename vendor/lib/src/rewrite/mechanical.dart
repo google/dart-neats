@@ -19,13 +19,13 @@ import 'package:glob/glob.dart' show Glob;
 import 'package:path/path.dart' as p;
 import 'package:pubspec_parse/pubspec_parse.dart' show Pubspec;
 
-import 'config.dart';
-import 'context.dart';
-import 'exceptions.dart';
-import 'line_endings.dart';
-import 'process.dart';
+import '../context.dart';
+import '../model/config.dart';
+import '../root_package.dart';
+import '../util/exceptions.dart';
+import '../util/line_endings.dart';
+import '../util/process.dart';
 import 'rewrite.dart';
-import 'root_package.dart';
 
 /// Builds the vendored form of a package from its pristine files.
 ///

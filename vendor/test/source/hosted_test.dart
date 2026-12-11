@@ -20,8 +20,8 @@ import 'package:pub_semver/pub_semver.dart' show Version;
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/context.dart';
-import 'package:vendor/src/exceptions.dart';
 import 'package:vendor/src/source/hosted.dart';
+import 'package:vendor/src/util/exceptions.dart';
 
 import '../checks_ext.dart';
 import '../test_project.dart';

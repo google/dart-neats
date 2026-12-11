@@ -14,7 +14,7 @@
 
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
-import 'package:vendor/src/rewrite.dart';
+import 'package:vendor/src/rewrite/rewrite.dart';
 
 void main() {
   final rewrite = prefixRewrite({

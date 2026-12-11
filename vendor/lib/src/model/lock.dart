@@ -20,8 +20,8 @@ import 'package:pub_semver/pub_semver.dart' show Version;
 import 'package:yaml/yaml.dart' show CollectionStyle;
 import 'package:yaml_edit/yaml_edit.dart' show YamlEditor, wrapAsYamlNode;
 
+import '../version.dart';
 import 'config.dart';
-import 'version.dart';
 
 part 'lock.g.dart';
 

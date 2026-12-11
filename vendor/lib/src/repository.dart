@@ -15,13 +15,11 @@
 import 'dart:convert' show LineSplitter;
 import 'dart:io' show Directory, File, Platform, ProcessException;
 
-import 'package:json_annotation/json_annotation.dart';
 import 'package:path/path.dart' as p;
 
-import 'exceptions.dart';
-import 'process.dart';
-
-part 'git.g.dart';
+import 'model/result.dart' show FileChange, FileChangeKind;
+import 'util/exceptions.dart';
+import 'util/process.dart';
 
 /// Exception thrown when a `git` command fails.
 final class GitException implements Exception {
@@ -196,25 +194,6 @@ final class Git {
 /// A path in the form `git` expects in its arguments on all platforms.
 String gitPath(String path) =>
     Platform.isWindows ? path.replaceAll(r'\', '/') : path;
-
-/// How a file differs between two trees.
-enum FileChangeKind { added, modified, deleted }
-
-/// A file that differs between two trees.
-@JsonSerializable()
-final class FileChange(
-  /// Path relative to the root of the trees, with `/` as separator.
-  final String path,
-  final FileChangeKind kind,
-) {
-  factory FileChange.fromJson(Map<String, Object?> json) =>
-      _$FileChangeFromJson(json);
-
-  Map<String, Object?> toJson() => _$FileChangeToJson(this);
-
-  @override
-  String toString() => '${kind.name} $path';
-}
 
 /// An entry of a tree.
 final class TreeEntry {

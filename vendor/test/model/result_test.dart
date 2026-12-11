@@ -16,7 +16,7 @@ import 'dart:convert' show jsonDecode, jsonEncode;
 
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
-import 'package:vendor/src/result.dart';
+import 'package:vendor/src/model/result.dart';
 
 void main() {
   test('results round-trip through JSON', () {

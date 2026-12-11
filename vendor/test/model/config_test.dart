@@ -15,7 +15,7 @@
 import 'package:checked_yaml/checked_yaml.dart' show ParsedYamlException;
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
-import 'package:vendor/src/config.dart';
+import 'package:vendor/src/model/config.dart';
 
 void main() {
   test('an empty file is an empty configuration', () {

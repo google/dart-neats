@@ -18,12 +18,12 @@ import 'dart:io' show Directory, File;
 import 'package:path/path.dart' as p;
 
 import '../context.dart';
-import '../exceptions.dart';
-import '../lock.dart';
-import '../operation.dart';
+import '../model/lock.dart';
+import '../model/operation.dart';
+import '../model/result.dart';
 import '../project.dart';
-import '../result.dart';
 import '../stack.dart';
+import '../util/exceptions.dart';
 import 'patch.dart' show finishPatches;
 import 'sync.dart';
 

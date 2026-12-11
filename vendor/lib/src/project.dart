@@ -20,16 +20,16 @@ import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart' show Version;
 import 'package:pubspec_parse/pubspec_parse.dart' show Pubspec;
 
-import 'config.dart';
 import 'context.dart';
-import 'exceptions.dart';
-import 'git.dart';
-import 'line_endings.dart';
-import 'lock.dart';
-import 'mechanical.dart';
-import 'operation.dart';
+import 'model/config.dart';
+import 'model/lock.dart';
+import 'model/operation.dart';
+import 'repository.dart';
+import 'rewrite/mechanical.dart';
 import 'root_package.dart';
 import 'source/upstream.dart';
+import 'util/exceptions.dart';
+import 'util/line_endings.dart';
 import 'version.dart';
 
 /// Ref of the commit holding the last tree that the mechanical step built in

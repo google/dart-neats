@@ -18,11 +18,11 @@ import 'package:checks/checks.dart';
 import 'package:pub_semver/pub_semver.dart' show Version;
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
-import 'package:vendor/src/config.dart';
-import 'package:vendor/src/exceptions.dart';
-import 'package:vendor/src/git.dart';
-import 'package:vendor/src/lock.dart';
+import 'package:vendor/src/model/config.dart';
+import 'package:vendor/src/model/lock.dart';
+import 'package:vendor/src/repository.dart';
 import 'package:vendor/src/source/upstream.dart';
+import 'package:vendor/src/util/exceptions.dart';
 
 import '../checks_ext.dart';
 import '../test_git_repository.dart';

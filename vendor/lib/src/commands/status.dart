@@ -13,12 +13,12 @@
 // limitations under the License.
 
 import '../context.dart';
-import '../exceptions.dart';
-import '../operation.dart';
+import '../model/operation.dart';
+import '../model/result.dart';
 import '../patch_file.dart';
 import '../project.dart';
-import '../result.dart';
 import '../stack.dart';
+import '../util/exceptions.dart';
 import 'patch.dart' show listedPatches;
 
 /// Reports the state of every vendored package.

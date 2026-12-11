@@ -25,16 +25,16 @@ import 'package:pubspec_parse/pubspec_parse.dart'
         PathDependency,
         SdkDependency;
 
-import '../config.dart';
 import '../config_editor.dart';
 import '../context.dart';
-import '../exceptions.dart';
+import '../model/config.dart';
+import '../model/result.dart';
 import '../project.dart';
 import '../pub.dart';
-import '../result.dart';
 import '../root_package.dart';
 import '../source/hosted.dart';
 import '../source/upstream.dart';
+import '../util/exceptions.dart';
 import 'sync.dart';
 
 /// Vendors [package] into the folder [name], which defaults to the name of

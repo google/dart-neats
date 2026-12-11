@@ -15,12 +15,12 @@
 import 'dart:io' show Directory;
 
 import '../context.dart';
-import '../exceptions.dart';
+import '../model/result.dart';
 import '../patch_file.dart';
 import '../project.dart';
-import '../result.dart';
-import '../root_rewrites.dart';
+import '../rewrite/root_rewrites.dart';
 import '../stack.dart';
+import '../util/exceptions.dart';
 
 /// Makes the vendored folders what `vendor.yaml` asks for.
 ///

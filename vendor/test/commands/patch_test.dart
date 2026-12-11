@@ -18,9 +18,9 @@ import 'dart:io' show Directory, File, Platform, Process;
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
-import 'package:vendor/src/git.dart';
+import 'package:vendor/src/model/result.dart';
 import 'package:vendor/src/patch_file.dart';
-import 'package:vendor/src/result.dart';
+import 'package:vendor/src/repository.dart';
 
 import '../checks_ext.dart';
 import '../test_project.dart';

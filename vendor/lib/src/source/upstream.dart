@@ -17,12 +17,12 @@ import 'dart:convert' show jsonEncode;
 import 'package:path/path.dart' as p;
 import 'package:pubspec_parse/pubspec_parse.dart' show Pubspec;
 
-import '../config.dart';
 import '../context.dart';
-import '../exceptions.dart';
-import '../git.dart';
-import '../lock.dart';
+import '../model/config.dart';
+import '../model/lock.dart';
+import '../repository.dart';
 import '../root_package.dart';
+import '../util/exceptions.dart';
 import 'git.dart';
 import 'hosted.dart';
 
