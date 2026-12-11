@@ -19,22 +19,28 @@
 /// is noise:
 ///  * text is read with [toLf], the scratch repositories and the patch files
 ///    hold text as it gives it,
-///  * a file that exists is written with [withLineEndingsOf], it keeps the
-///    line endings it has.
+///  * a file that exists is written with the line ending that most of its
+///    lines have, see [detectLineEnding].
+///
+/// Text is handled as bytes, whatever its encoding: a file is text when it is
+/// not binary, see [isBinary].
 library;
 
-import 'dart:convert' show latin1;
 import 'dart:io' show Directory, File, FileSystemEntity, FileSystemEntityType;
 import 'dart:io' show Link;
-import 'dart:typed_data' show Uint8List;
+import 'dart:typed_data' show BytesBuilder, Uint8List;
 
+import 'package:collection/collection.dart' show ListEquality;
 import 'package:path/path.dart' as p;
 
 import 'exceptions.dart';
 
-/// Returns [text] without the CRs that directly precede a line end.
+const _cr = 0x0D;
+const _lf = 0x0A;
+
+/// Returns [bytes] without the CRs that directly precede a line end.
 ///
-/// A line ends at an LF and at the end of [text]. Every run of CR that is
+/// A line ends at an LF and at the end of [bytes]. Every run of CR that is
 /// directly followed by one of the two is removed, every other CR is kept:
 ///  * `a\r\nb` -> `a\nb`
 ///  * `a\r\r\nb` -> `a\nb`
@@ -42,20 +48,25 @@ import 'exceptions.dart';
 ///  * `a\rb` -> `a\rb`
 ///
 /// No line of the result ends in CR, so converting it again changes nothing.
-String toLf(String text) {
-  final lines = text.split('\n');
-  for (var i = 0; i < lines.length; i++) {
-    final line = lines[i];
-    var end = line.length;
-    while (end > 0 && line.codeUnitAt(end - 1) == _cr) {
-      end--;
+Uint8List toLf(List<int> bytes) {
+  final result = BytesBuilder(copy: false);
+  // The CRs that were read after the last byte that was written.
+  var pending = 0;
+  for (final byte in bytes) {
+    if (byte == _cr) {
+      pending++;
+      continue;
     }
-    lines[i] = line.substring(0, end);
+    if (byte != _lf) {
+      for (var i = 0; i < pending; i++) {
+        result.addByte(_cr);
+      }
+    }
+    pending = 0;
+    result.addByte(byte);
   }
-  return lines.join('\n');
+  return result.takeBytes();
 }
-
-const _cr = 0x0D;
 
 /// Whether [bytes] are the contents of a binary file: one with a NUL among
 /// its first 8000 bytes.
@@ -85,7 +96,7 @@ Uint8List readFile(File file, String name) {
   if (isBinary(bytes)) {
     return bytes;
   }
-  final text = latin1.encode(toLf(latin1.decode(bytes)));
+  final text = toLf(bytes);
   if (isBinary(text)) {
     throw VendorFailure(
       ExitCode.data,
@@ -132,42 +143,64 @@ void copyFolder(String from, String to, String name) {
   }
 }
 
-/// Returns what to write to a file that holds [existing] and is to hold
-/// [text], which is as [toLf] gives it.
+/// How the lines of a text file end.
+enum LineEnding { lineFeed, carriageReturnLineFeed }
+
+/// Returns the line ending that most lines of the text [bytes] have.
 ///
-/// The file keeps its line endings:
-///  * [existing] is returned when it differs from [text] in line endings
-///    only, that is when [toLf] gives [text] for it,
-///  * [text] is returned with CR LF line endings when [existing] has a CR LF,
-///  * [text] is returned as it is otherwise.
-String withLineEndingsOf(String existing, String text) {
-  if (toLf(existing) == text) {
-    return existing;
+/// This is [LineEnding.lineFeed] when as many lines end in LF as in CR LF,
+/// and when [bytes] have no line end.
+LineEnding detectLineEnding(List<int> bytes) {
+  var lf = 0;
+  var crlf = 0;
+  for (var i = 0; i < bytes.length; i++) {
+    if (bytes[i] != _lf) {
+      continue;
+    }
+    if (i > 0 && bytes[i - 1] == _cr) {
+      crlf++;
+    } else {
+      lf++;
+    }
   }
-  return existing.contains('\r\n') ? text.replaceAll('\n', '\r\n') : text;
+  return crlf > lf ? LineEnding.carriageReturnLineFeed : LineEnding.lineFeed;
 }
 
-/// Writes [bytes], which are text as [toLf] gives it, to [file].
+/// Returns the line ending that most lines of [file] have.
 ///
-/// A file that exists keeps its line endings, see [withLineEndingsOf], and is
-/// not written when it differs in line endings only.
-void writeTextFile(File file, List<int> bytes) {
-  var text = latin1.decode(bytes);
-  if (file.existsSync()) {
-    final existing = latin1.decode(file.readAsBytesSync());
-    text = withLineEndingsOf(existing, text);
-    if (text == existing) {
-      return;
+/// This is [LineEnding.lineFeed] when [file] does not exist.
+LineEnding lineEndingOf(File file) => file.existsSync()
+    ? detectLineEnding(file.readAsBytesSync())
+    : LineEnding.lineFeed;
+
+/// Writes [text], which is as [toLf] gives it, to [file] with [lineEnding].
+///
+/// The file is not written when it holds the same bytes already.
+void writeTextFile(
+  File file,
+  List<int> text, {
+  LineEnding lineEnding = LineEnding.lineFeed,
+}) {
+  final bytes = BytesBuilder(copy: false);
+  for (final byte in text) {
+    if (byte == _lf && lineEnding == LineEnding.carriageReturnLineFeed) {
+      bytes.addByte(_cr);
     }
+    bytes.addByte(byte);
+  }
+  final contents = bytes.takeBytes();
+  if (file.existsSync() &&
+      const ListEquality<int>().equals(file.readAsBytesSync(), contents)) {
+    return;
   }
   file
     ..parent.createSync(recursive: true)
-    ..writeAsBytesSync(latin1.encode(text));
+    ..writeAsBytesSync(contents);
 }
 
 /// Gives the text files in [folder], which are as [toLf] gives them, the
 /// line endings of the files at the same paths in [existing], see
-/// [withLineEndingsOf].
+/// [detectLineEnding].
 void keepLineEndings(String folder, String existing) {
   final entities = Directory(folder)
       .listSync(recursive: true, followLinks: false);
@@ -183,10 +216,6 @@ void keepLineEndings(String folder, String existing) {
     if (isBinary(bytes) || isBinary(oldBytes)) {
       continue;
     }
-    entity.writeAsBytesSync(
-      latin1.encode(
-        withLineEndingsOf(latin1.decode(oldBytes), latin1.decode(bytes)),
-      ),
-    );
+    writeTextFile(entity, bytes, lineEnding: detectLineEnding(oldBytes));
   }
 }

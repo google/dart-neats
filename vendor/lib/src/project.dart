@@ -113,10 +113,15 @@ final class Project {
 
   /// Writes [lock] to `vendor.lock` and makes it the current lock.
   ///
-  /// The file keeps its line endings, and is left alone when it has the same
+  /// The file keeps its line ending, and is left alone when it has the same
   /// contents already.
   void saveLock(VendorLock lock) {
-    writeTextFile(File(ctx.resolve('vendor.lock')), utf8.encode(lock.toYaml()));
+    final file = File(ctx.resolve('vendor.lock'));
+    writeTextFile(
+      file,
+      utf8.encode(lock.toYaml()),
+      lineEnding: lineEndingOf(file),
+    );
     this.lock = lock;
   }
 

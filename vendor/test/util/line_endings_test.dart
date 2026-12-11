@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'dart:convert' show latin1, utf8;
+import 'dart:convert' show utf8;
 import 'dart:io' show Directory, File, Link, Platform;
 
 import 'package:checks/checks.dart';
@@ -36,14 +36,16 @@ void main() {
       '\r': '',
       '': '',
     };
+    String lf(String text) => utf8.decode(toLf(utf8.encode(text)));
     for (final MapEntry(key: text, value: converted) in texts.entries) {
-      check(toLf(text)).equals(converted);
-      check(toLf(converted)).equals(converted);
+      check(lf(text)).equals(converted);
+      check(lf(converted)).equals(converted);
     }
-    // Long runs of CR, which a pattern like `\r+\n` is slow for.
     final run = '\r' * 300000;
-    check(toLf(run)).equals('');
-    check(toLf('x${run}y\n$run\nz$run')).equals('x${run}y\n\nz');
+    check(lf(run)).equals('');
+    check(lf('x${run}y\n$run\nz$run')).equals('x${run}y\n\nz');
+    // Bytes that are not UTF-8 are kept.
+    check(toLf([0xE9, 13, 10, 0xFF, 13])).deepEquals([0xE9, 10, 0xFF]);
   });
 
   test('isBinary() looks for a NUL in the first 8000 bytes', () {
@@ -80,7 +82,7 @@ void main() {
         for (var i = 0; i < 8100; i++) i == 7998 ? 0 : 0x61,
       ];
       check(isBinary(bytes)).isFalse();
-      check(isBinary(latin1.encode(toLf(latin1.decode(bytes))))).isTrue();
+      check(isBinary(toLf(bytes))).isTrue();
       check(() => read(bytes)).throws<VendorFailure>()
         ..exitCode.equals(ExitCode.data)
         ..message.startsWith(
@@ -139,39 +141,56 @@ void main() {
     }
   });
 
-  test('withLineEndingsOf() keeps the line endings of a file', () {
-    // Only the line endings differ: the file stays as it is.
-    check(withLineEndingsOf('a\r\nb\r\n', 'a\nb\n')).equals('a\r\nb\r\n');
-    check(withLineEndingsOf('a\r\nb\n', 'a\nb\n')).equals('a\r\nb\n');
-    check(withLineEndingsOf('a\nb\n', 'a\nb\n')).equals('a\nb\n');
-    // Other text is written with the line endings of the file.
-    check(withLineEndingsOf('a\r\nb\r\n', 'a\nc\n')).equals('a\r\nc\r\n');
-    check(withLineEndingsOf('a\r\nb\n', 'a\nc\n')).equals('a\r\nc\r\n');
-    check(withLineEndingsOf('a\nb\n', 'a\nc\n')).equals('a\nc\n');
-    check(withLineEndingsOf('a\rb', 'a\nc\n')).equals('a\nc\n');
-    check(withLineEndingsOf('', 'a\nc\n')).equals('a\nc\n');
+  test('detectLineEnding() gives the line ending of most lines', () {
+    const lf = LineEnding.lineFeed;
+    const crlf = LineEnding.carriageReturnLineFeed;
+    const texts = {
+      '': lf,
+      'a': lf,
+      'a\rb': lf,
+      'a\nb\n': lf,
+      'a\r\nb\n': lf,
+      'a\r\nb\nc\n': lf,
+      'a\r\nb\r\n': crlf,
+      'a\r\nb\r\nc\n': crlf,
+      '\r\n': crlf,
+    };
+    for (final MapEntry(key: text, value: lineEnding) in texts.entries) {
+      check(detectLineEnding(utf8.encode(text))).equals(lineEnding);
+    }
   });
 
-  test('writeTextFile() keeps the line endings of a file', () {
+  test('writeTextFile() writes text with a line ending', () {
     final file = File(d.path('new/file.txt'));
     writeTextFile(file, utf8.encode('a\nb\n'));
     check(file.readAsStringSync()).equals('a\nb\n');
+    check(lineEndingOf(file)).equals(LineEnding.lineFeed);
+    check(lineEndingOf(File(d.path('missing')))).equals(LineEnding.lineFeed);
 
-    file.writeAsStringSync('a\r\nb\r\n');
-    final modified = file.lastModifiedSync();
-    writeTextFile(file, utf8.encode('a\nb\n'));
-    check(file.readAsStringSync()).equals('a\r\nb\r\n');
-    check(file.lastModifiedSync()).equals(modified);
-
-    writeTextFile(file, utf8.encode('a\ncafé\n'));
+    writeTextFile(
+      file,
+      utf8.encode('a\ncafé\n'),
+      lineEnding: LineEnding.carriageReturnLineFeed,
+    );
     check(file.readAsStringSync()).equals('a\r\ncafé\r\n');
+    check(lineEndingOf(file)).equals(LineEnding.carriageReturnLineFeed);
+
+    // A file that holds the bytes already is not written.
+    final modified = file.lastModifiedSync();
+    writeTextFile(
+      file,
+      utf8.encode('a\ncafé\n'),
+      lineEnding: LineEnding.carriageReturnLineFeed,
+    );
+    check(file.lastModifiedSync()).equals(modified);
   });
 
   test(
     'keepLineEndings() gives new files the line endings of old ones',
     () async {
       await d.dir('old', [
-        d.file('same.txt', 'a\r\nb\n'),
+        d.file('mixed.txt', 'a\r\nb\n'),
+        d.file('same.txt', 'a\r\nb\r\n'),
         d.file('changed.txt', 'a\r\nb\r\n'),
         d.file('lf.txt', 'a\nb\n'),
         d.file('was-binary.txt', [0, 13, 10]),
@@ -180,6 +199,7 @@ void main() {
         d.dir('sub', [d.file('changed.txt', 'a\r\n')]),
       ]).create();
       await d.dir('new', [
+        d.file('mixed.txt', 'a\nb\n'),
         d.file('same.txt', 'a\nb\n'),
         d.file('changed.txt', 'a\nc\n'),
         d.file('lf.txt', 'a\nc\n'),
@@ -192,7 +212,8 @@ void main() {
 
       keepLineEndings(d.path('new'), d.path('old'));
       await d.dir('new', [
-        d.file('same.txt', 'a\r\nb\n'),
+        d.file('mixed.txt', 'a\nb\n'),
+        d.file('same.txt', 'a\r\nb\r\n'),
         d.file('changed.txt', 'a\r\nc\r\n'),
         d.file('lf.txt', 'a\nc\n'),
         d.file('was-binary.txt', 'a\n'),

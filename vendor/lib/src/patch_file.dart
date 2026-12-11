@@ -54,7 +54,7 @@ final class PatchFile {
   /// The description, which is UTF-8, ends at the first line that starts a
   /// diff.
   factory PatchFile.parse(List<int> bytes) {
-    var text = toLf(latin1.decode(bytes));
+    var text = latin1.decode(toLf(bytes));
     if (text.startsWith(_byteOrderMark)) {
       text = text.substring(_byteOrderMark.length);
     }
@@ -96,9 +96,12 @@ final class PatchFile {
         change.path,
         binary: true,
       );
-      if (contents != null &&
-          !isBinary(contents.codeUnits) &&
-          toLf(contents) != contents) {
+      if (contents == null) {
+        continue;
+      }
+      final bytes = latin1.encode(contents);
+      // A text file with a CR before a line end is one that [toLf] shortens.
+      if (!isBinary(bytes) && toLf(bytes).length != bytes.length) {
         return null;
       }
     }
@@ -113,10 +116,12 @@ final class PatchFile {
 
   /// Writes this patch as the patch [slug] of [name].
   ///
-  /// The file keeps its line endings, and is left alone when it has the same
+  /// The file keeps its line ending, and is left alone when it has the same
   /// contents already.
-  void write(VendorContext ctx, String name, String slug) =>
-      writeTextFile(File(ctx.resolve(patchPath(name, slug))), toBytes());
+  void write(VendorContext ctx, String name, String slug) {
+    final file = File(ctx.resolve(patchPath(name, slug)));
+    writeTextFile(file, toBytes(), lineEnding: lineEndingOf(file));
+  }
 
   /// The bytes of the patch file.
   List<int> toBytes() => [
