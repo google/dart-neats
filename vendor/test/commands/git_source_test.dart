@@ -19,7 +19,7 @@ import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/model/lock.dart';
 import 'package:vendor/src/model/result.dart';
-import 'package:vendor/src/repository.dart' show CommitId;
+import 'package:vendor/src/store/git_repository.dart' show CommitId;
 import 'package:vendor/src/util/exceptions.dart';
 
 import '../test_git_repository.dart';

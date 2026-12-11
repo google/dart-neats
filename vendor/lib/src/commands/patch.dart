@@ -20,8 +20,8 @@ import '../model/operation.dart';
 import '../model/result.dart';
 import '../patch_file.dart';
 import '../project.dart';
-import '../repository.dart';
 import '../stack.dart';
+import '../store/tree_store.dart';
 import '../util/exceptions.dart';
 import 'sync.dart' show uncapturedChanges;
 
@@ -73,7 +73,7 @@ Future<PatchResult> patchNew(
 
   final project = package.project;
   final stack = await project.pushPatch(
-    package.repository,
+    package.store,
     package.stack,
     slug,
     package.disk,
@@ -83,7 +83,7 @@ Future<PatchResult> patchNew(
     ..insertPatch(name, package.locked.patches.length, slug)
     ..save();
   await project.finishStack(
-    package.repository,
+    package.store,
     name,
     stack,
     package.locked,
@@ -107,13 +107,13 @@ Future<PatchResult> patchFixup(VendorContext ctx, String name) async {
     );
   }
   final stack = await package.project.pushPatch(
-    package.repository,
+    package.store,
     package.stack.parent,
     last.slug,
     package.disk,
   );
   await package.project.finishStack(
-    package.repository,
+    package.store,
     name,
     stack,
     package.locked,
@@ -177,10 +177,13 @@ Future<PatchResult> patchPop(VendorContext ctx, String name) async {
   final last = package.lastApplied;
   await package.requireClean();
   // The commit allows merging the patch when it is applied again.
-  await package.repository.updateRef(poppedRef(last.slug), last.commit);
+  await package.store.temporaryRepository.updateRef(
+    poppedRef(last.slug),
+    last.commit,
+  );
   final stack = package.stack.parent;
   await package.project.finishStack(
-    package.repository,
+    package.store,
     name,
     stack,
     package.locked,
@@ -205,14 +208,14 @@ Future<PatchResult> patchPush(VendorContext ctx, String name) async {
   }
   await package.requireClean();
   final outcome = await package.project.applyPatches(
-    package.repository,
+    package.store,
     name,
     package.stack,
     [package.dependency.patches[applied]],
   );
   return await finishPatches(
     package.project,
-    package.repository,
+    package.store,
     name,
     outcome,
     package.locked,
@@ -223,7 +226,7 @@ Future<PatchResult> patchPush(VendorContext ctx, String name) async {
 /// Completes `patch push` for [outcome], or stops on its conflict.
 Future<PatchResult> finishPatches(
   Project project,
-  Repository repository,
+  TreeStore store,
   String name,
   StackOutcome outcome,
   LockedDependency locked, {
@@ -232,7 +235,7 @@ Future<PatchResult> finishPatches(
   switch (outcome) {
     case StackConflict(:final stack, :final slug, :final files):
       await project.stopOnConflict(
-        repository,
+        store,
         name,
         outcome,
         locked,
@@ -244,7 +247,7 @@ Future<PatchResult> finishPatches(
         conflict: Conflict(name: name, patch: slug, files: files),
       );
     case StackBuilt(:final stack):
-      await project.finishStack(repository, name, stack, locked, disk: disk);
+      await project.finishStack(store, name, stack, locked, disk: disk);
       return PatchResult(name: name, applied: stack.slugs);
   }
 }
@@ -255,7 +258,7 @@ final class _VendoredPackage {
   final String name;
   final VendoredDependency dependency;
   final LockedDependency locked;
-  final Repository repository;
+  final TreeStore store;
 
   /// The applied stack.
   final Stack stack;
@@ -268,7 +271,7 @@ final class _VendoredPackage {
     this.name,
     this.dependency,
     this.locked,
-    this.repository,
+    this.store,
     this.stack,
     this.disk,
   );
@@ -297,9 +300,9 @@ final class _VendoredPackage {
         '`dart run vendor sync` first.',
       );
     }
-    final repository = await project.repository(name);
-    final stack = await project.appliedStack(repository, name);
-    final disk = await project.diskTree(repository, name);
+    final store = await project.store(name);
+    final stack = await project.appliedStack(store, name);
+    final disk = await project.diskTree(store, name);
     if (disk == null) {
       throw VendorFailure(
         ExitCode.data,
@@ -311,7 +314,7 @@ final class _VendoredPackage {
       name,
       dependency,
       locked,
-      repository,
+      store,
       stack,
       disk,
     );

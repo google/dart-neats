@@ -39,11 +39,11 @@ Future<StatusResult> status(VendorContext ctx) async {
     var edited = const <FileChange>[];
     // A folder with a conflict holds the attempt to apply a patch.
     if (locked != null && operation?.name != name) {
-      final repository = await project.repository(name);
-      final applied = await project.appliedStack(repository, name);
-      final disk = await project.diskTree(repository, name);
+      final store = await project.store(name);
+      final applied = await project.appliedStack(store, name);
+      final disk = await project.diskTree(store, name);
       if (disk != null && disk != applied.tipTree) {
-        edited = await repository.changes(applied.tipTree, disk);
+        edited = await store.changes(applied.tipTree, disk);
       }
     }
     final listed = dependency?.patches ?? const <String>[];

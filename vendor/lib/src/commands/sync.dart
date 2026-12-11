@@ -18,9 +18,9 @@ import '../context.dart';
 import '../model/result.dart';
 import '../patch_file.dart';
 import '../project.dart';
-import '../repository.dart';
 import '../rewrite/root_rewrites.dart';
 import '../stack.dart';
+import '../store/tree_store.dart';
 import '../util/exceptions.dart';
 
 /// Makes the vendored folders what `vendor.yaml` asks for.
@@ -107,7 +107,7 @@ Future<(PackageChange, Conflict?)> _syncPackage(
   final ctx = project.ctx;
   final dependency = project.config.dependencies[name]!;
   final locked = project.lock.dependencies[name];
-  final repository = await project.repository(name);
+  final store = await project.store(name);
 
   Stack? old;
   TreeId? disk;
@@ -121,30 +121,30 @@ Future<(PackageChange, Conflict?)> _syncPackage(
     }
     ctx.log('Vendoring ${dependency.package} into $thirdPartyFolder/$name');
   } else {
-    old = await project.appliedStack(repository, name, force: force);
-    disk = await project.diskTree(repository, name);
+    old = await project.appliedStack(store, name, force: force);
+    disk = await project.diskTree(store, name);
     if (disk != null && disk != old.tipTree && !force) {
       throw await uncapturedChanges(project, name, old.tipTree, disk);
     }
   }
 
   final (baseTree, pinned) = await project.buildBase(
-    repository,
+    store,
     name,
     dependency,
     pin: repin ? null : project.pinFor(dependency, locked),
   );
   final outcome = await project.applyPatches(
-    repository,
+    store,
     name,
-    await project.newStack(repository, baseTree, pinned),
+    await project.newStack(store, baseTree, pinned),
     dependency.patches,
     old: old,
   );
   switch (outcome) {
     case StackConflict(:final slug, :final files):
       await project.stopOnConflict(
-        repository,
+        store,
         name,
         outcome,
         pinned,
@@ -158,7 +158,7 @@ Future<(PackageChange, Conflict?)> _syncPackage(
       if (locked != null && stack.tipTree != disk) {
         ctx.log('Updating $thirdPartyFolder/$name');
       }
-      await project.finishStack(repository, name, stack, pinned, disk: disk);
+      await project.finishStack(store, name, stack, pinned, disk: disk);
       return (
         switch (locked) {
           null => PackageAdded(name),
@@ -176,10 +176,10 @@ Future<PackageChange> _removePackage(
   required bool force,
 }) async {
   final ctx = project.ctx;
-  final repository = await project.repository(name);
-  final disk = await project.diskTree(repository, name);
+  final store = await project.store(name);
+  final disk = await project.diskTree(store, name);
   if (disk != null && !force) {
-    final applied = await project.appliedStack(repository, name);
+    final applied = await project.appliedStack(store, name);
     if (disk != applied.tipTree) {
       throw await uncapturedChanges(project, name, applied.tipTree, disk);
     }
@@ -202,8 +202,8 @@ Future<VendorFailure> uncapturedChanges(
   TreeId applied,
   TreeId disk,
 ) async {
-  final repository = await project.repository(name);
-  final files = await repository.changes(applied, disk);
+  final store = await project.store(name);
+  final files = await store.changes(applied, disk);
   return VendorFailure(
     ExitCode.data,
     '$thirdPartyFolder/$name has changes that are not in a patch:\n'

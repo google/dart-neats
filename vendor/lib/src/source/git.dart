@@ -17,8 +17,7 @@ import 'dart:io' show FileSystemEntity;
 import 'package:path/path.dart' as p;
 
 import '../context.dart';
-import '../model/config.dart';
-import '../repository.dart';
+import '../store/git_repository.dart';
 import '../util/exceptions.dart';
 import 'model.dart';
 
@@ -44,7 +43,7 @@ final _commitId = RegExp(r'^[0-9a-f]{7,40}$');
 /// Returns `null` if [commit] has no folder [path], which is normalized the
 /// way `dart pub` normalizes the `path` of a git dependency.
 Future<(TreeId, List<UnsupportedEntry>)?> readPackage(
-  Repository repository, {
+  GitRepository repository, {
   required CommitId commit,
   required String path,
 }) async {
@@ -157,7 +156,7 @@ final class _Unreadable extends _Target {
 
 /// The trees of a commit, for following paths in it.
 final class _Trees {
-  final Repository _repository;
+  final GitRepository _repository;
 
   /// The entries of the trees listed so far, by name. The key is the id of
   /// the tree.
@@ -232,12 +231,12 @@ final class _Trees {
   }
 }
 
-/// Fetches the commit that [source] names into [repository] and returns its
-/// id.
+/// Fetches a commit of the git repository at [url] into [repository] and
+/// returns its id.
 ///
-/// When [commit] is given, that commit is fetched instead of what
-/// [GitSource.ref] names now, and nothing is fetched if [repository] holds it
-/// already.
+/// The commit is what [ref] names now, or the default branch without [ref].
+/// When [commit] is given, that commit is fetched instead, and nothing is
+/// fetched if [repository] holds it already.
 ///
 /// `git fetch` runs with the configuration of the user, so that credential
 /// helpers, SSH setups and URL rewrites apply.
@@ -245,8 +244,9 @@ final class _Trees {
 /// Throws [VendorFailure] if the commit cannot be fetched.
 Future<CommitId> fetchGitCommit(
   VendorContext ctx,
-  Repository repository,
-  GitSource source, {
+  GitRepository repository,
+  String url, {
+  String? ref,
   String? commit,
 }) async {
   if (commit != null) {
@@ -256,15 +256,15 @@ Future<CommitId> fetchGitCommit(
     }
   }
   // A path is relative to the root package, not to the scratch repository.
-  final url =
-      p.isRelative(source.url) &&
-          FileSystemEntity.isDirectorySync(p.join(ctx.root, source.url))
-      ? p.normalize(p.join(ctx.root, source.url))
-      : source.url;
-  final ref = source.ref ?? 'HEAD';
+  final remote =
+      p.isRelative(url) &&
+          FileSystemEntity.isDirectorySync(p.join(ctx.root, url))
+      ? p.normalize(p.join(ctx.root, url))
+      : url;
+  final name = ref ?? 'HEAD';
 
-  ctx.log('Fetching $ref from ${source.url}');
-  final fetched = await repository.fetch(url, [ref]);
+  ctx.log('Fetching $name from $url');
+  final fetched = await repository.fetch(remote, [name]);
   if (commit == null) {
     final resolved = fetched.exitCode == 0
         ? await repository.resolveCommit('FETCH_HEAD')
@@ -274,32 +274,32 @@ Future<CommitId> fetchGitCommit(
     }
     // Servers may refuse to serve a commit by id, and never serve an
     // abbreviated one. The branches and tags may have it.
-    if (_commitId.hasMatch(ref)) {
-      await repository.fetch(url, [
+    if (_commitId.hasMatch(name)) {
+      await repository.fetch(remote, [
         '+refs/heads/*:refs/vendor/remote/heads/*',
         '+refs/tags/*:refs/vendor/remote/tags/*',
       ]);
-      final resolved = await repository.resolveCommit(ref);
+      final resolved = await repository.resolveCommit(name);
       if (resolved != null) {
         return resolved;
       }
     }
     throw VendorFailure(
       ExitCode.unavailable,
-      'Unable to fetch $ref from ${source.url}:\n${fetched.stderr.trim()}',
+      'Unable to fetch $name from $url:\n${fetched.stderr.trim()}',
     );
   }
 
   if (await repository.resolveCommit(commit) == null) {
     // The commit is no longer in the history of the ref.
-    await repository.fetch(url, [commit]);
+    await repository.fetch(remote, [commit]);
   }
   final pinned = await repository.resolveCommit(commit);
   if (pinned == null) {
     throw VendorFailure(
       ExitCode.unavailable,
       'Unable to fetch commit $commit, which vendor.lock pins, from '
-      '${source.url}.\n${fetched.stderr.trim()}',
+      '$url.\n${fetched.stderr.trim()}',
     );
   }
   return pinned;

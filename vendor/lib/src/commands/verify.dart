@@ -17,7 +17,7 @@ import '../model/operation.dart';
 import '../model/result.dart';
 import '../patch_file.dart';
 import '../project.dart';
-import '../repository.dart';
+import '../store/tree_store.dart';
 import '../util/exceptions.dart';
 
 /// Checks that the vendored folders are what `vendor.yaml` asks for.
@@ -78,9 +78,9 @@ Future<VerifyResult> verify(VendorContext ctx) async {
       continue;
     }
     try {
-      final repository = await project.repository(name);
+      final store = await project.store(name);
       final (base, _) = await project.buildBase(
-        repository,
+        store,
         name,
         locked.config,
         pin: locked.source,
@@ -88,7 +88,7 @@ Future<VerifyResult> verify(VendorContext ctx) async {
       TreeId? tree = base;
       for (final slug in locked.patches) {
         final file = PatchFile.read(ctx, name, slug);
-        tree = await file?.applyTo(repository, tree!);
+        tree = await file?.applyTo(store, tree!);
         if (tree == null) {
           problems.add(
             Problem(
@@ -104,7 +104,7 @@ Future<VerifyResult> verify(VendorContext ctx) async {
       if (tree == null) {
         continue;
       }
-      final disk = await project.diskTree(repository, name);
+      final disk = await project.diskTree(store, name);
       if (disk == null) {
         problems.add(
           Problem('$thirdPartyFolder/$name does not exist.', name: name),
@@ -115,7 +115,7 @@ Future<VerifyResult> verify(VendorContext ctx) async {
             '$thirdPartyFolder/$name is not what vendor.lock and its patches '
             'describe.',
             name: name,
-            files: await repository.changes(tree, disk),
+            files: await store.changes(tree, disk),
           ),
         );
       }

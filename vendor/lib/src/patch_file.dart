@@ -18,7 +18,7 @@ import 'dart:io' show Directory, File;
 import 'package:path/path.dart' as p;
 
 import 'context.dart';
-import 'repository.dart';
+import 'store/tree_store.dart';
 import 'util/byte_string.dart';
 import 'util/line_endings.dart';
 
@@ -73,40 +73,51 @@ final class PatchFile {
     );
   }
 
-  /// Applies this patch to [tree] in [repository] and returns the resulting
-  /// tree, or `null` if the patch cannot be used:
+  /// Applies this patch to [tree] in [store] and returns the resulting tree,
+  /// or `null` if the patch cannot be used:
   ///  * it does not apply exactly,
   ///  * it gives a text file with a CR before a line end, no tree that a
   ///    vendored folder is compared with has such a file.
-  ///
-  /// With [reverse] the patch is un-applied.
-  Future<TreeId?> applyTo(
-    Repository repository,
-    TreeId tree, {
-    bool reverse = false,
-  }) async {
-    final result = await repository.apply(tree, diff, reverse: reverse);
-    // The lines of the diff have no CR, only the encoded contents of a binary
-    // file can give one.
-    if (result == null || !diff.contains('\n$_binaryHeader\n')) {
-      return result;
-    }
-    for (final change in await repository.changes(tree, result)) {
-      final contents = await repository.readFile(
-        result,
-        change.path,
-        binary: true,
-      );
-      if (contents == null) {
-        continue;
-      }
-      final bytes = bytesOf(contents);
-      // A text file with a CR before a line end is one that [toLf] shortens.
-      if (!isBinary(bytes) && toLf(bytes).length != bytes.length) {
-        return null;
-      }
+  Future<TreeId?> applyTo(TreeStore store, TreeId tree) async {
+    final result = await store.apply(tree, diff);
+    if (result == null || await _givesCr(store, tree, result)) {
+      return null;
     }
     return result;
+  }
+
+  /// Un-applies this patch from [tree] in [store] and returns the resulting
+  /// tree, or `null` if the patch cannot be used, as for [applyTo].
+  Future<TreeId?> unapplyFrom(TreeStore store, TreeId tree) async {
+    final result = await store.unapply(tree, diff);
+    if (result == null || await _givesCr(store, tree, result)) {
+      return null;
+    }
+    return result;
+  }
+
+  /// Whether a file that this patch changed is a text file with a CR before
+  /// a line end.
+  ///
+  /// The tree [result] is what applying or un-applying this patch made of
+  /// [tree].
+  Future<bool> _givesCr(TreeStore store, TreeId tree, TreeId result) async {
+    // The lines of the diff have no CR, only the encoded contents of a binary
+    // file can give one.
+    if (!diff.contains('\n$_binaryHeader\n')) {
+      return false;
+    }
+    for (final change in await store.changes(tree, result)) {
+      final bytes = await store.readFile(result, change.path);
+      if (bytes == null) {
+        continue;
+      }
+      // A text file with a CR before a line end is one that [toLf] shortens.
+      if (!isBinary(bytes) && toLf(bytes).length != bytes.length) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Reads the patch [slug] of [name], or returns `null` if it has no file.

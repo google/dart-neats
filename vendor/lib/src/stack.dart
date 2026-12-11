@@ -19,7 +19,8 @@ import 'model/lock.dart';
 import 'model/operation.dart';
 import 'patch_file.dart';
 import 'project.dart';
-import 'repository.dart';
+import 'store/git_repository.dart' show CommitId;
+import 'store/tree_store.dart';
 import 'util/exceptions.dart';
 
 /// Ref of the last commit of the stack that is applied to a vendored folder.
@@ -118,7 +119,7 @@ extension ProjectStacks on Project {
   /// Returns the stack that `vendor.lock` says is applied to the folder of
   /// [name].
   ///
-  /// The stack in [repository] is used when it was recorded for the entry in
+  /// The stack in [store] is used when it was recorded for the entry in
   /// `vendor.lock` and for the patch files as they are now. Otherwise it is
   /// built again: the mechanical step runs for the entry in `vendor.lock` and
   /// the patch files are applied exactly.
@@ -129,25 +130,25 @@ extension ProjectStacks on Project {
   ///
   /// Throws [VendorFailure] if the stack cannot be built.
   Future<Stack> appliedStack(
-    Repository repository,
+    TreeStore store,
     String name, {
     bool force = false,
   }) async {
     final locked = lock.dependencies[name]!;
-    final cached = await _recordedStack(repository, name, locked);
+    final cached = await _recordedStack(store, name, locked);
     if (cached != null) {
       return cached;
     }
 
     final (baseTree, _) = await buildBase(
-      repository,
+      store,
       name,
       locked.config,
       pin: locked.source,
       rootPackageName: lock.rootPackage,
     );
     Stack? stack = await newStack(
-      repository,
+      store,
       baseTree,
       locked,
       rootPackageName: lock.rootPackage,
@@ -156,7 +157,7 @@ extension ProjectStacks on Project {
       final tree = await _requirePatch(
         name,
         slug,
-      ).applyTo(repository, stack!.tipTree);
+      ).applyTo(store, stack!.tipTree);
       if (tree == null) {
         if (!force) {
           throw VendorFailure(
@@ -171,21 +172,21 @@ extension ProjectStacks on Project {
         stack = null;
         break;
       }
-      stack = await pushPatch(repository, stack, slug, tree);
+      stack = await pushPatch(store, stack, slug, tree);
     }
-    stack ??= await _stackFromFolder(repository, name, locked);
-    await repository.updateRef(appliedRef, stack.tip);
+    stack ??= await _stackFromFolder(store, name, locked);
+    await store.temporaryRepository.updateRef(appliedRef, stack.tip);
     return stack;
   }
 
-  /// Returns the stack recorded in [repository], if it is the one that
+  /// Returns the stack recorded in [store], if it is the one that
   /// [locked] and the patch files describe.
   Future<Stack?> _recordedStack(
-    Repository repository,
+    TreeStore store,
     String name,
     LockedDependency locked,
   ) async {
-    final history = await repository.history(appliedRef);
+    final history = await store.temporaryRepository.history(appliedRef);
     if (history.isEmpty ||
         history.first.subject != _describeBase(locked, lock.rootPackage)) {
       return null;
@@ -198,9 +199,9 @@ extension ProjectStacks on Project {
       final file = PatchFile.read(ctx, name, patch.slug);
       if (file == null ||
           !await _isPatch(
-            repository,
+            store,
             file,
-            await repository.diff(patch.parentTree, patch.tree),
+            await store.diff(patch.parentTree, patch.tree),
             patch,
           )) {
         return null;
@@ -215,23 +216,23 @@ extension ProjectStacks on Project {
   /// for the contents of binary files, so a file that differs in nothing else
   /// is the patch when it applies and gives the tree of [patch].
   Future<bool> _isPatch(
-    Repository repository,
+    TreeStore store,
     PatchFile file,
     String diff,
     StackPatch patch,
   ) async =>
       file.diff == diff ||
       (withoutBinaryContents(file.diff) == withoutBinaryContents(diff) &&
-          await file.applyTo(repository, patch.parentTree) == patch.tree);
+          await file.applyTo(store, patch.parentTree) == patch.tree);
 
   /// Derives the applied stack from the vendored folder of [name], by
   /// un-applying the patch files from the last to the first.
   Future<Stack> _stackFromFolder(
-    Repository repository,
+    TreeStore store,
     String name,
     LockedDependency locked,
   ) async {
-    final disk = await diskTree(repository, name);
+    final disk = await diskTree(store, name);
     if (disk == null) {
       throw VendorFailure(
         ExitCode.data,
@@ -244,7 +245,7 @@ extension ProjectStacks on Project {
       final tree = await _requirePatch(
         name,
         slug,
-      ).applyTo(repository, trees.first, reverse: true);
+      ).unapplyFrom(store, trees.first);
       if (tree == null) {
         throw VendorFailure(
           ExitCode.data,
@@ -255,13 +256,13 @@ extension ProjectStacks on Project {
       trees.insert(0, tree);
     }
     var stack = await newStack(
-      repository,
+      store,
       trees.first,
       locked,
       rootPackageName: lock.rootPackage,
     );
     for (final (index, slug) in locked.patches.indexed) {
-      stack = await pushPatch(repository, stack, slug, trees[index + 1]);
+      stack = await pushPatch(store, stack, slug, trees[index + 1]);
     }
     return stack;
   }
@@ -269,12 +270,12 @@ extension ProjectStacks on Project {
   /// Creates a stack without patches from [baseTree], the tree that the
   /// mechanical step gives for [locked] in the root package [rootPackageName].
   Future<Stack> newStack(
-    Repository repository,
+    TreeStore store,
     TreeId baseTree,
     LockedDependency locked, {
     String? rootPackageName,
   }) async => Stack(
-    base: await repository.commit(
+    base: await store.temporaryRepository.commit(
       baseTree,
       message: _describeBase(locked, rootPackageName ?? root.name),
     ),
@@ -283,7 +284,7 @@ extension ProjectStacks on Project {
 
   /// Returns [stack] with the patch [slug] on top, giving the tree [tree].
   Future<Stack> pushPatch(
-    Repository repository,
+    TreeStore store,
     Stack stack,
     String slug,
     TreeId tree,
@@ -294,7 +295,7 @@ extension ProjectStacks on Project {
       ...stack.patches,
       StackPatch(
         slug: slug,
-        commit: await repository.commit(
+        commit: await store.temporaryRepository.commit(
           tree,
           parents: [stack.tip],
           message: slug,
@@ -305,9 +306,9 @@ extension ProjectStacks on Project {
     ],
   );
 
-  /// Reads the stack that ends in the commit [tip] from [repository].
-  Future<Stack> readStack(Repository repository, CommitId tip) async =>
-      _stackOf(await repository.history(tip.value));
+  /// Reads the stack that ends in the commit [tip] from [store].
+  Future<Stack> readStack(TreeStore store, CommitId tip) async =>
+      _stackOf(await store.temporaryRepository.history(tip.value));
 
   Stack _stackOf(
     List<({CommitId commit, TreeId tree, String subject})> history,
@@ -334,7 +335,7 @@ extension ProjectStacks on Project {
   /// Throws [VendorFailure] if a patch has no file, or cannot be merged and
   /// does not apply exactly.
   Future<StackOutcome> applyPatches(
-    Repository repository,
+    TreeStore store,
     String name,
     Stack stack,
     List<String> slugs, {
@@ -344,22 +345,22 @@ extension ProjectStacks on Project {
       final file = _requirePatch(name, slug);
       var source =
           old?.patches.where((patch) => patch.slug == slug).firstOrNull ??
-          await _poppedPatch(repository, slug, file);
+          await _poppedPatch(store, slug, file);
       var tree = source == null
-          ? await file.applyTo(repository, stack.tipTree)
+          ? await file.applyTo(store, stack.tipTree)
           : null;
       if (source == null && tree == null && old != null) {
         // The patch may apply to the old stack, which gives a commit to merge.
-        final onOld = await file.applyTo(repository, old.tipTree);
+        final onOld = await file.applyTo(store, old.tipTree);
         if (onOld != null) {
-          source = (await pushPatch(repository, old, slug, onOld)).patches.last;
+          source = (await pushPatch(store, old, slug, onOld)).patches.last;
         }
       }
       if (source != null) {
         if (source.parentTree == stack.tipTree) {
           tree = source.tree;
         } else {
-          final merge = await repository.cherryPick(
+          final merge = await store.temporaryRepository.cherryPick(
             source.commit,
             onto: stack.tip,
           );
@@ -382,7 +383,7 @@ extension ProjectStacks on Project {
           '${patchPath(name, slug)} or remove the patch from vendor.yaml.',
         );
       }
-      stack = await pushPatch(repository, stack, slug, tree);
+      stack = await pushPatch(store, stack, slug, tree);
     }
     return StackBuilt(stack);
   }
@@ -390,22 +391,24 @@ extension ProjectStacks on Project {
   /// Returns the commit of the patch [slug] from when it was un-applied, if
   /// that is still what [file] says.
   Future<StackPatch?> _poppedPatch(
-    Repository repository,
+    TreeStore store,
     String slug,
     PatchFile file,
   ) async {
-    final commit = await repository.resolveCommit(poppedRef(slug));
+    final commit = await store.temporaryRepository.resolveCommit(
+      poppedRef(slug),
+    );
     if (commit == null) {
       return null;
     }
     final patch = StackPatch(
       slug: slug,
       commit: commit,
-      tree: await repository.treeOf(commit),
-      parentTree: await repository.parentTreeOf(commit),
+      tree: await store.temporaryRepository.treeOf(commit),
+      parentTree: await store.temporaryRepository.parentTreeOf(commit),
     );
-    final diff = await repository.diff(patch.parentTree, patch.tree);
-    return await _isPatch(repository, file, diff, patch) ? patch : null;
+    final diff = await store.diff(patch.parentTree, patch.tree);
+    return await _isPatch(store, file, diff, patch) ? patch : null;
   }
 
   /// Makes [stack] what is applied to the vendored folder of [name].
@@ -416,19 +419,19 @@ extension ProjectStacks on Project {
   /// description, unless it is that patch already. The entry [locked] is
   /// written to `vendor.lock` with the patches of the stack.
   Future<void> finishStack(
-    Repository repository,
+    TreeStore store,
     String name,
     Stack stack,
     LockedDependency locked, {
     required TreeId? disk,
   }) async {
     if (stack.tipTree != disk) {
-      await place(repository, name, stack.tipTree);
+      await place(store, name, stack.tipTree);
     }
     for (final patch in stack.patches) {
-      final diff = await repository.diff(patch.parentTree, patch.tree);
+      final diff = await store.diff(patch.parentTree, patch.tree);
       final file = PatchFile.read(ctx, name, patch.slug);
-      if (file == null || !await _isPatch(repository, file, diff, patch)) {
+      if (file == null || !await _isPatch(store, file, diff, patch)) {
         PatchFile(
           description: file?.description ?? '',
           diff: diff,
@@ -440,22 +443,22 @@ extension ProjectStacks on Project {
           'part of the package now, remove the patch from vendor.yaml.',
         );
       }
-      await repository.deleteRef(poppedRef(patch.slug));
+      await store.temporaryRepository.deleteRef(poppedRef(patch.slug));
     }
     saveLock(lock.withDependency(name, locked.withPatches(stack.slugs)));
-    await repository.updateRef(appliedRef, stack.tip);
+    await store.temporaryRepository.updateRef(appliedRef, stack.tip);
   }
 
   /// Leaves the files of [conflict] in the vendored folder of [name] for the
   /// user to resolve, and records that [command] is to be continued.
   Future<void> stopOnConflict(
-    Repository repository,
+    TreeStore store,
     String name,
     StackConflict conflict,
     LockedDependency locked, {
     required String command,
   }) async {
-    await place(repository, name, conflict.tree);
+    await place(store, name, conflict.tree);
     Operation(
       command: command,
       name: name,

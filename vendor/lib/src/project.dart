@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'dart:convert' show jsonEncode, utf8;
+import 'dart:convert' show utf8;
 import 'dart:io' show Directory, File, IOException, Platform;
 
 import 'package:checked_yaml/checked_yaml.dart' show ParsedYamlException;
@@ -25,24 +25,20 @@ import 'context.dart';
 import 'model/config.dart';
 import 'model/lock.dart';
 import 'model/operation.dart';
-import 'repository.dart';
 import 'rewrite/mechanical.dart';
 import 'root_package.dart';
 import 'source/model.dart';
 import 'source/upstream.dart';
+import 'store/tree_store.dart';
+import 'util/canonical_json.dart';
 import 'util/exceptions.dart';
 import 'util/line_endings.dart';
 import 'version.dart';
-
-/// Ref of the commit holding the last tree that the mechanical step built in
-/// a scratch repository.
-const _baseRef = 'refs/vendor/base';
 
 /// A root package with its `vendor.yaml` and `vendor.lock`.
 final class Project {
   final VendorContext ctx;
   final RootPackage root;
-  final Git git;
 
   /// What the vendored packages should be.
   final VendorConfig config;
@@ -50,11 +46,7 @@ final class Project {
   /// What the vendored packages are, updated by [saveLock].
   VendorLock lock;
 
-  Project._(this.ctx, this.root, this.config, this.lock)
-    : git = Git(
-        ctx.environment,
-        emptyFile: ctx.resolve('.dart_tool/vendor/gitconfig'),
-      );
+  Project._(this.ctx, this.root, this.config, this.lock);
 
   /// Reads `pubspec.yaml`, `vendor.yaml` and `vendor.lock` of the root
   /// package of [ctx].
@@ -125,35 +117,34 @@ final class Project {
     this.lock = lock;
   }
 
-  /// Opens the scratch repository of the vendored package [name].
-  Future<Repository> repository(String name) =>
-      Repository.open(git, ctx.cacheFolder(name));
+  /// Opens the store holding the trees of the vendored package [name].
+  Future<TreeStore> store(String name) => TreeStore.open(ctx, name);
 
   /// Builds the tree that the folder of [name] has for [dependency], before
   /// any patches.
   ///
-  /// Fetches the package, unless [repository] holds it already, and runs the
+  /// Fetches the package, unless [store] holds it already, and runs the
   /// mechanical step for the root package named [rootPackageName], unless
-  /// [repository] holds its result for the same input and the same SDK. When
+  /// [store] holds its result for the same input and the same SDK. When
   /// [pin] is given the package must be what was pinned.
   ///
   /// Throws [VendorFailure] if the package cannot be fetched, differs from
   /// [pin], or needs a newer SDK than the root package allows.
   Future<(TreeId tree, LockedDependency locked)> buildBase(
-    Repository repository,
+    TreeStore store,
     String name,
     VendoredDependency dependency, {
     LockedSource? pin,
     String? rootPackageName,
   }) {
-    final key = jsonEncode([
+    final key = canonicalJsonString([
       name,
       dependency.toJson(),
       pin?.toJson(),
       rootPackageName ?? root.name,
     ]);
     return _bases[key] ??= _buildBase(
-      repository,
+      store,
       name,
       dependency,
       pin: pin,
@@ -165,7 +156,7 @@ final class Project {
   final _bases = <String, Future<(TreeId, LockedDependency)>>{};
 
   Future<(TreeId, LockedDependency)> _buildBase(
-    Repository repository,
+    TreeStore store,
     String name,
     VendoredDependency dependency, {
     required LockedSource? pin,
@@ -173,7 +164,7 @@ final class Project {
   }) async {
     final upstream = await fetchUpstream(
       ctx,
-      repository,
+      store,
       package: dependency.package,
       source: dependency.source,
       pin: pin,
@@ -181,43 +172,39 @@ final class Project {
     root.checkSdk(name, dependency, upstream.pubspec);
     _checkIncluded(dependency, upstream.unsupportedEntries);
 
-    // The mechanical step gives the same tree for the same input, as long as
-    // the SDK and with it `dart format` are the same.
-    final key = jsonEncode({
-      'vendor': packageVersion,
-      'sdk': Platform.version,
-      'upstream': upstream.tree,
-      'name': name,
-      'package': dependency.package,
-      'language_version': dependency.languageVersion.toJson(),
-      'import_rewrites': dependency.importRewrites,
-      'include': dependency.include,
-      'root_package': rootPackageName,
-      'root_language_version': root.languageVersion,
-    });
-    final built = await repository.readCommit(_baseRef);
-    if (built != null && built.message == key) {
-      return (built.tree, LockedDependency.pin(dependency, upstream.source));
-    }
-    final tree = await ctx.withTempFolder((folder) async {
-      final source = p.join(folder, 'upstream');
-      final output = p.join(folder, 'output');
-      await repository.exportTree(upstream.tree, source);
-      await buildVendoredPackage(
-        ctx,
-        upstreamFolder: source,
-        outputFolder: output,
-        name: name,
-        dependency: dependency,
-        upstreamPubspec: upstream.pubspec,
-        rootPackageName: rootPackageName,
-        rootLanguageVersion: root.languageVersion,
-      );
-      return await _folderTree(repository, output, name);
-    });
-    await repository.updateRef(
-      _baseRef,
-      await repository.commit(tree, message: key),
+    final tree = await store.cachedTree(
+      'base',
+      // The mechanical step gives the same tree for the same input, as long
+      // as the SDK and with it `dart format` are the same.
+      key: {
+        'vendor': packageVersion,
+        'sdk': Platform.version,
+        'upstream': upstream.tree,
+        'name': name,
+        'package': dependency.package,
+        'language_version': dependency.languageVersion.toJson(),
+        'import_rewrites': dependency.importRewrites,
+        'include': dependency.include,
+        'root_package': rootPackageName,
+        'root_language_version': root.languageVersion,
+      },
+      build: (folder) => ctx.withTempFolder((temporary) async {
+        final source = p.join(temporary, 'upstream');
+        final output = p.join(temporary, 'output');
+        await store.exportTree(upstream.tree, source);
+        await buildVendoredPackage(
+          ctx,
+          upstreamFolder: source,
+          outputFolder: output,
+          name: name,
+          dependency: dependency,
+          upstreamPubspec: upstream.pubspec,
+          rootPackageName: rootPackageName,
+          rootLanguageVersion: root.languageVersion,
+        );
+        // Text files are stored as [toLf] gives them, see [_folderTree].
+        copyFolder(output, folder, '$thirdPartyFolder/$name');
+      }),
     );
     return (tree, LockedDependency.pin(dependency, upstream.source));
   }
@@ -287,38 +274,36 @@ final class Project {
   ///
   /// Throws [VendorFailure] if a file can be neither text nor binary, see
   /// [readFile].
-  Future<TreeId?> diskTree(Repository repository, String name) async {
+  Future<TreeId?> diskTree(TreeStore store, String name) async {
     final folder = ctx.vendoredFolder(name);
     if (!Directory(folder).existsSync()) {
       return null;
     }
-    return await _folderTree(repository, folder, name);
+    return await _folderTree(store, folder, name);
   }
 
   /// Stores the files in [folder], which are or become the folder of [name],
   /// as a tree and returns its id.
   ///
   /// Text files are stored as [toLf] gives them. Every tree that a folder is
-  /// compared with, or that a patch applies to, is stored by this function or
-  /// derived from such trees with patch files, which are read with [toLf].
-  Future<TreeId> _folderTree(
-    Repository repository,
-    String folder,
-    String name,
-  ) => ctx.withTempFolder((copy) async {
-    copyFolder(folder, copy, '$thirdPartyFolder/$name');
-    return await repository.importTree(copy);
-  });
+  /// compared with, or that a patch applies to, is stored this way, here or
+  /// by [buildBase], or derived from such trees with patch files, which are
+  /// read with [toLf].
+  Future<TreeId> _folderTree(TreeStore store, String folder, String name) =>
+      ctx.withTempFolder((copy) async {
+        copyFolder(folder, copy, '$thirdPartyFolder/$name');
+        return await store.importFolder(copy);
+      });
 
   /// Replaces the folder of [name] with the files of [tree].
   ///
   /// A text file that is in the folder already keeps its line endings. The
   /// files are written to a temporary folder that is then renamed into place.
-  Future<void> place(Repository repository, String name, TreeId tree) =>
+  Future<void> place(TreeStore store, String name, TreeId tree) =>
       ctx.withTempFolder((folder) async {
         final target = ctx.vendoredFolder(name);
         final files = p.join(folder, 'new');
-        await repository.exportTree(tree, files);
+        await store.exportTree(tree, files);
         Directory(p.dirname(target)).createSync(recursive: true);
         if (exists(target)) {
           keepLineEndings(files, target);

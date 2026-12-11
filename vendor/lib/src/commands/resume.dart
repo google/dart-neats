@@ -43,8 +43,8 @@ Future<Result> continueOperation(VendorContext ctx) async {
   final project = Project.load(ctx, duringOperation: true);
   final operation = _requireOperation(ctx);
   final name = operation.name;
-  final repository = await project.repository(name);
-  final disk = await project.diskTree(repository, name);
+  final store = await project.store(name);
+  final disk = await project.diskTree(store, name);
   if (disk == null) {
     throw VendorFailure(
       ExitCode.data,
@@ -64,25 +64,25 @@ Future<Result> continueOperation(VendorContext ctx) async {
   }
 
   final locked = LockedDependency.fromJson(operation.locked);
-  final applied = await repository.resolveCommit(appliedRef);
+  final applied = await store.temporaryRepository.resolveCommit(appliedRef);
   final outcome = await project.applyPatches(
-    repository,
+    store,
     name,
     await project.pushPatch(
-      repository,
-      await project.readStack(repository, operation.tip),
+      store,
+      await project.readStack(store, operation.tip),
       operation.conflict,
       disk,
     ),
     operation.remaining,
-    old: applied == null ? null : await project.readStack(repository, applied),
+    old: applied == null ? null : await project.readStack(store, applied),
   );
   // The operation is forgotten once its result is in place: a conflict in a
   // later patch replaces it, a failure leaves it to be continued again.
   if (operation.command == 'push') {
     final result = await finishPatches(
       project,
-      repository,
+      store,
       name,
       outcome,
       locked,
@@ -96,7 +96,7 @@ Future<Result> continueOperation(VendorContext ctx) async {
   switch (outcome) {
     case StackConflict(:final slug, :final files):
       await project.stopOnConflict(
-        repository,
+        store,
         name,
         outcome,
         locked,
@@ -108,7 +108,7 @@ Future<Result> continueOperation(VendorContext ctx) async {
         conflict: Conflict(name: name, patch: slug, files: files),
       );
     case StackBuilt(:final stack):
-      await project.finishStack(repository, name, stack, locked, disk: disk);
+      await project.finishStack(store, name, stack, locked, disk: disk);
       Operation.clear(ctx);
       final result = await sync(ctx);
       return SyncResult(
@@ -133,8 +133,8 @@ Future<AbortResult> abortOperation(VendorContext ctx) async {
   final project = Project.load(ctx, duringOperation: true);
   final operation = _requireOperation(ctx);
   final name = operation.name;
-  final repository = await project.repository(name);
-  final applied = await repository.resolveCommit(appliedRef);
+  final store = await project.store(name);
+  final applied = await store.temporaryRepository.resolveCommit(appliedRef);
   Operation.clear(ctx);
   if (applied == null) {
     // The scratch repository was deleted since the command stopped.
@@ -145,7 +145,11 @@ Future<AbortResult> abortOperation(VendorContext ctx) async {
       'gone, run `dart run vendor sync --force` to build them again.',
     );
   }
-  await project.place(repository, name, await repository.treeOf(applied));
+  await project.place(
+    store,
+    name,
+    await store.temporaryRepository.treeOf(applied),
+  );
   return AbortResult(name);
 }
 

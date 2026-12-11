@@ -18,13 +18,13 @@ import 'package:checks/checks.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
-import 'package:vendor/src/repository.dart';
+import 'package:vendor/src/store/git_repository.dart';
 
 void main() {
-  late Repository repository;
+  late GitRepository repository;
 
   setUp(() async {
-    repository = await Repository.open(
+    repository = await GitRepository.open(
       Git(Platform.environment, emptyFile: d.path('gitconfig')),
       d.path('repo'),
     );
@@ -41,7 +41,7 @@ void main() {
         message: 'x',
       ),
     );
-    final again = await Repository.open(
+    final again = await GitRepository.open(
       Git(Platform.environment, emptyFile: d.path('gitconfig')),
       d.path('repo'),
     );
@@ -61,7 +61,7 @@ void main() {
     final folder = d.path('repo/.dart_tool/vendor/cache/foo');
     final git = Git(Platform.environment, emptyFile: d.path('gitconfig'));
     await d.dir('empty').create();
-    final scratch = await Repository.open(git, folder);
+    final scratch = await GitRepository.open(git, folder);
     final commit = await scratch.commit(
       await scratch.importTree(d.path('empty')),
       message: 'x',
@@ -73,7 +73,7 @@ void main() {
     final head = File('$folder/.git/HEAD');
     final contents = head.readAsStringSync();
     head.writeAsStringSync('');
-    final damaged = await Repository.open(git, folder);
+    final damaged = await GitRepository.open(git, folder);
     await check(damaged.importTree(d.path('empty'))).throws<GitException>();
 
     head.writeAsStringSync(contents);
@@ -90,7 +90,7 @@ void main() {
       File(d.path('repo/.git/$lock')).writeAsStringSync('');
     }
 
-    final again = await Repository.open(
+    final again = await GitRepository.open(
       Git(Platform.environment, emptyFile: d.path('gitconfig')),
       d.path('repo'),
     );
@@ -483,7 +483,7 @@ void main() {
           d.file('removed.txt', 'bye\n'),
         ]).create();
 
-        Future<Map<String, Object?>> run(Repository repository) async {
+        Future<Map<String, Object?>> run(GitRepository repository) async {
           final base = await repository.importTree(d.path('base'));
           final changed = await repository.importTree(d.path('changed'));
           final merge = await repository.cherryPick(
@@ -655,7 +655,7 @@ void main() {
 
 /// Opens a scratch repository in `other/` for a user with [configuration],
 /// failing hooks and variables that point `git` at another repository.
-Future<Repository> _openWithConfiguration(String configuration) async {
+Future<GitRepository> _openWithConfiguration(String configuration) async {
   await d.dir('home', [
     d.file('.gitconfig', configuration),
     d.file('order', 'removed.txt\n'),
@@ -671,7 +671,7 @@ Future<Repository> _openWithConfiguration(String configuration) async {
       d.path('home/hooks/post-checkout'),
     ]);
   }
-  return await Repository.open(
+  return await GitRepository.open(
     Git({
       ...Platform.environment,
       'HOME': d.path('home'),

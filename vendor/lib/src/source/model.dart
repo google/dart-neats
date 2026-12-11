@@ -15,9 +15,9 @@
 import 'package:pubspec_parse/pubspec_parse.dart' show Pubspec;
 
 import '../model/lock.dart' show LockedSource;
-import '../repository.dart' show TreeId;
+import '../store/tree_store.dart' show TreeId, TreeStore;
 
-/// The pristine files of a package, stored in a scratch repository.
+/// The pristine files of a package, stored in a [TreeStore].
 final class Upstream({
   /// Tree holding the files of the package.
   required final TreeId tree,

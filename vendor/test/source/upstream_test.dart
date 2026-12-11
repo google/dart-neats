@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'dart:io' show Platform;
+import 'dart:convert' show utf8;
 
 import 'package:checks/checks.dart';
 import 'package:pub_semver/pub_semver.dart' show Version;
@@ -20,9 +20,10 @@ import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/model/config.dart';
 import 'package:vendor/src/model/lock.dart';
-import 'package:vendor/src/repository.dart';
 import 'package:vendor/src/source/model.dart';
 import 'package:vendor/src/source/upstream.dart';
+import 'package:vendor/src/store/git_repository.dart' show CommitId;
+import 'package:vendor/src/store/tree_store.dart';
 import 'package:vendor/src/util/exceptions.dart';
 
 import '../checks_ext.dart';
@@ -31,15 +32,12 @@ import '../test_project.dart';
 
 void main() {
   late TestProject project;
-  late Repository repository;
+  late TreeStore store;
 
   setUp(() async {
     project = await TestProject.start();
     await d.dir('app').create();
-    repository = await Repository.open(
-      Git(Platform.environment, emptyFile: d.path('gitconfig')),
-      d.path('repo'),
-    );
+    store = await TreeStore.open(project.context, 'foo');
     await project.server.add(
       package(
         'foo',
@@ -56,11 +54,20 @@ void main() {
   Future<Upstream> fetch(String version, {LockedSource? pin, Uri? hostedUrl}) =>
       fetchUpstream(
         project.context,
-        repository,
+        store,
         package: 'foo',
         source: HostedSource(Version.parse(version), url: hostedUrl),
         pin: pin,
       );
+
+  /// Reads the text file at [path] in [tree], `null` if there is none.
+  Future<String?> read(TreeId tree, String path) async {
+    final bytes = await store.readFile(tree, path);
+    if (bytes == null) {
+      return null;
+    }
+    return utf8.decode(bytes);
+  }
 
   test('fetches and pins a hosted package', () async {
     final upstream = await fetch('1.0.0');
@@ -71,7 +78,7 @@ void main() {
     check(source.sha256).equals(project.server.archiveHash('foo', '1.0.0'));
     check(upstream.pubspec.name).equals('foo');
     check(upstream.pubspec.environment['sdk'].toString()).equals('^3.2.0');
-    await check(repository.readFile(upstream.tree, 'lib/foo.dart'))
+    await check(read(upstream.tree, 'lib/foo.dart'))
         .completes((it) => it.equals('// 1.0.0\n'));
     check(project.server.requests)
         .deepEquals(['api/packages/foo', 'archives/foo-1.0.0.tar.gz']);
@@ -117,10 +124,7 @@ void main() {
     // What is held is used as long as it matches the pin.
     check((await fetch('1.0.0', pin: first.source)).tree).equals(first.tree);
 
-    final other = await Repository.open(
-      Git(Platform.environment, emptyFile: d.path('gitconfig')),
-      d.path('other'),
-    );
+    final other = await TreeStore.open(project.context, 'other');
     await check(
       fetchUpstream(
         project.context,
@@ -149,10 +153,7 @@ void main() {
     project.server.replacedArchives['foo-1.0.0.tar.gz'] = project.server
         .archive('foo', '1.1.0');
     final served = project.server.archiveHash('foo', '1.1.0');
-    final other = await Repository.open(
-      Git(Platform.environment, emptyFile: d.path('gitconfig')),
-      d.path('other'),
-    );
+    final other = await TreeStore.open(project.context, 'other');
 
     // The listing still has the pinned hash, the archive is what counts.
     await check(
@@ -180,8 +181,21 @@ void main() {
         'has sha256 $served, but the repository lists ${pin.sha256}',
       ),
     );
-    await check(other.resolveCommit('refs/vendor/upstream'))
-        .completes((it) => it.isNull());
+
+    // Nothing of the archive that was served is held: the pinned one is
+    // downloaded.
+    project.server.replacedArchives.clear();
+    project.server.requests.clear();
+    final pinned = await fetchUpstream(
+      project.context,
+      other,
+      package: 'foo',
+      source: HostedSource(Version(1, 0, 0)),
+      pin: pin,
+    );
+    check(pinned.tree).equals(first.tree);
+    check(project.server.requests)
+        .deepEquals(['api/packages/foo', 'archives/foo-1.0.0.tar.gz']);
   });
 
   test('pins the archive when the repository lists no hash', () async {
@@ -193,10 +207,7 @@ void main() {
     // The archive is downloaded again to compare it with the pin.
     project.server.replacedArchives['foo-1.0.0.tar.gz'] = project.server
         .archive('foo', '1.1.0');
-    final other = await Repository.open(
-      Git(Platform.environment, emptyFile: d.path('gitconfig')),
-      d.path('other'),
-    );
+    final other = await TreeStore.open(project.context, 'other');
     await check(
       fetchUpstream(
         project.context,
@@ -240,7 +251,7 @@ void main() {
     Future<Upstream> fetchGit({String path = 'pkgs/foo', LockedSource? pin}) =>
         fetchUpstream(
           project.context,
-          repository,
+          store,
           package: 'foo',
           source: GitSource(upstream.path, ref: 'main', path: path),
           pin: pin,
@@ -252,9 +263,9 @@ void main() {
       check((source.url, source.ref, source.path, source.commit))
           .equals((upstream.path, 'main', 'pkgs/foo', commit.value));
       check(fetched.pubspec.name).equals('foo');
-      await check(repository.readFile(fetched.tree, 'lib/foo.dart'))
+      await check(read(fetched.tree, 'lib/foo.dart'))
           .completes((it) => it.equals('// git\n'));
-      await check(repository.readFile(fetched.tree, 'README.md'))
+      await check(read(fetched.tree, 'README.md'))
           .completes((it) => it.isNull());
     });
 
@@ -270,7 +281,7 @@ void main() {
 
       final unpinned = await fetchGit();
       check(unpinned.tree).not((it) => it.equals(fetched.tree));
-      await check(repository.readFile(unpinned.tree, 'lib/foo.dart'))
+      await check(read(unpinned.tree, 'lib/foo.dart'))
           .completes((it) => it.equals('// moved\n'));
     });
 

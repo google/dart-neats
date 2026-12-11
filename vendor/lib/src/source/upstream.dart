@@ -12,30 +12,25 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'dart:convert' show jsonEncode;
+import 'dart:convert' show utf8;
+import 'dart:io' show Directory;
+import 'dart:typed_data' show Uint8List;
 
-import 'package:path/path.dart' as p;
 import 'package:pubspec_parse/pubspec_parse.dart' show Pubspec;
 
 import '../context.dart';
 import '../model/config.dart';
 import '../model/lock.dart';
-import '../repository.dart';
 import '../root_package.dart';
+import '../store/tree_store.dart';
 import '../util/exceptions.dart';
-import 'git.dart';
 import 'hosted.dart';
 import 'model.dart';
 
-/// Ref of the commit holding the upstream files in a scratch repository.
-///
-/// The ref keeps the commit from being collected.
-const _upstreamRef = 'refs/vendor/upstream';
-
-/// Stores the files of [package] from [source] in [repository].
+/// Stores the files of [package] from [source] in [store].
 ///
 /// When [pin] is given, the files must be the ones that were pinned. Files
-/// that [repository] holds already are not fetched again.
+/// that [store] holds already are not fetched again.
 ///
 /// A symbolic link in a git repository that leads to a file of the repository
 /// is stored as that file.
@@ -44,7 +39,7 @@ const _upstreamRef = 'refs/vendor/upstream';
 /// [pin].
 Future<Upstream> fetchUpstream(
   VendorContext ctx,
-  Repository repository, {
+  TreeStore store, {
   required String package,
   required Source source,
   LockedSource? pin,
@@ -52,15 +47,13 @@ Future<Upstream> fetchUpstream(
   final (tree, locked, unsupportedEntries) = switch (source) {
     HostedSource() => await _fetchHosted(
       ctx,
-      repository,
+      store,
       package,
       source,
       pin is LockedHostedSource ? pin : null,
     ),
     GitSource() => await _fetchGit(
-      ctx,
-      repository,
-      package,
+      store,
       source,
       pin is LockedGitSource ? pin : null,
     ),
@@ -73,13 +66,13 @@ Future<Upstream> fetchUpstream(
       );
     }
   }
-  final pubspec = await repository.readFile(tree, 'pubspec.yaml');
+  final pubspec = await store.readFile(tree, 'pubspec.yaml');
   if (pubspec == null) {
     throw VendorFailure(ExitCode.data, 'Package $package has no pubspec.yaml.');
   }
   final Pubspec parsed;
   try {
-    parsed = parsePubspec(pubspec);
+    parsed = parsePubspec(utf8.decode(pubspec, allowMalformed: true));
   } on FormatException catch (e) {
     throw VendorFailure(
       ExitCode.data,
@@ -101,137 +94,139 @@ Future<Upstream> fetchUpstream(
 }
 
 Future<(TreeId, LockedSource, List<UnsupportedEntry>)> _fetchGit(
-  VendorContext ctx,
-  Repository repository,
-  String package,
+  TreeStore store,
   GitSource source,
   LockedGitSource? pin,
 ) async {
-  final commit = await fetchGitCommit(
-    ctx,
-    repository,
-    source,
+  final package = await store.fetchGitPackage(
+    source.url,
+    ref: source.ref,
+    path: source.path,
     commit: pin?.commit,
   );
-  await repository.updateRef(_upstreamRef, commit);
-  final read = await readPackage(repository, commit: commit, path: source.path);
-  if (read == null) {
-    throw VendorFailure(
-      ExitCode.data,
-      'There is no folder ${source.path} in ${source.url} at $commit.',
-    );
-  }
-  final (tree, unsupportedEntries) = read;
   return (
-    tree,
+    package.tree,
     pin ??
         LockedGitSource(
           source.url,
           ref: source.ref,
           path: source.path,
-          commit: commit.value,
+          commit: package.commit,
         ),
-    unsupportedEntries,
+    package.unsupportedEntries,
   );
 }
 
 Future<(TreeId, LockedSource, List<UnsupportedEntry>)> _fetchHosted(
   VendorContext ctx,
-  Repository repository,
+  TreeStore store,
   String package,
   HostedSource source,
   LockedHostedSource? pin,
 ) async {
-  final (tree, locked) = await _fetchArchive(
-    ctx,
-    repository,
-    package,
-    source,
-    pin,
-  );
-  return (
-    tree,
-    locked,
-    [
-      for (final entry in (await repository.entries(tree, recursive: true))!)
-        if (!entry.isFile)
-          UnsupportedEntry(
-            entry.path,
-            entry.isLink ? 'symbolic link' : 'submodule',
-          ),
-    ],
-  );
+  final (tree, locked) = await _fetchArchive(ctx, store, package, source, pin);
+  return (tree, locked, await store.unsupportedEntries(tree));
 }
 
+/// Stores the files of the archive of [package] from [source] in the slot
+/// `upstream` of [store], with the hash of the archive in the key.
+///
+/// The hash is known before the archive is downloaded when [pin] or the
+/// package repository has it. The archive is then only downloaded when the
+/// slot holds another one, and must have that hash.
 Future<(TreeId, LockedSource)> _fetchArchive(
   VendorContext ctx,
-  Repository repository,
+  TreeStore store,
   String package,
   HostedSource source,
   LockedHostedSource? pin,
 ) async {
   final hostedUrl = source.url ?? ctx.defaultHostedUrl;
   final version = source.version;
-  final cached = await repository.readCommit(_upstreamRef);
-  String describe(String sha256) => jsonEncode({
+
+  Map<String, Object?> key(String sha256) => {
     'package': package,
     'version': version.toString(),
     'sha256': sha256,
-  });
+  };
 
-  if (pin != null && cached?.message == describe(pin.sha256)) {
-    return (cached!.tree, pin);
-  }
-
-  final listing = await listVersions(ctx, hostedUrl, package);
-  final listed = listing.versions[version];
-  if (listed == null) {
-    throw VendorFailure(
-      ExitCode.data,
-      'Package $package has no version $version on $hostedUrl.',
-    );
-  }
-  if (listed.archiveSha256 case final sha256?
-      when pin == null && cached?.message == describe(sha256)) {
-    return (
-      cached!.tree,
-      LockedHostedSource(version, url: hostedUrl, sha256: sha256),
-    );
+  Future<ListedVersion> list() async {
+    final listing = await listVersions(ctx, hostedUrl, package);
+    final listed = listing.versions[version];
+    if (listed == null) {
+      throw VendorFailure(
+        ExitCode.data,
+        'Package $package has no version $version on $hostedUrl.',
+      );
+    }
+    return listed;
   }
 
-  ctx.log('Downloading $package $version from $hostedUrl');
-  final archive = await downloadArchive(ctx, listed.archiveUrl);
-  final sha256 = archiveSha256(archive);
-  if (pin != null && pin.sha256 != sha256) {
-    throw VendorFailure(
-      ExitCode.data,
-      'The archive of $package $version on $hostedUrl has sha256 $sha256, '
-      'but vendor.lock pins ${pin.sha256}.',
-    );
+  Future<Uint8List> download(ListedVersion listed) {
+    ctx.log('Downloading $package $version from $hostedUrl');
+    return downloadArchive(ctx, listed.archiveUrl);
   }
-  if (listed.archiveSha256 case final expected?
-      when pin == null && expected != sha256) {
-    throw VendorFailure(
-      ExitCode.data,
-      'The archive of $package $version on $hostedUrl has sha256 $sha256, '
-      'but the repository lists $expected.',
-    );
-  }
-  final tree = await ctx.withTempFolder((folder) async {
-    final destination = p.join(folder, package);
-    await unpackArchive(
+
+  Future<void> unpack(Uint8List archive, String folder) {
+    // The archive is extracted to a folder that does not exist.
+    Directory(folder).deleteSync();
+    return unpackArchive(
       ctx,
       package: package,
       version: version,
       archive: archive,
-      destination: destination,
+      destination: folder,
     );
-    return await repository.importTree(destination);
-  });
-  final commit = await repository.commit(tree, message: describe(sha256));
-  await repository.updateRef(_upstreamRef, commit);
-  return (
-    tree,
-    pin ?? LockedHostedSource(version, url: hostedUrl, sha256: sha256),
+  }
+
+  if (pin != null) {
+    final tree = await store.cachedTree(
+      'upstream',
+      key: key(pin.sha256),
+      build: (folder) async {
+        final archive = await download(await list());
+        final sha256 = archiveSha256(archive);
+        if (sha256 != pin.sha256) {
+          throw VendorFailure(
+            ExitCode.data,
+            'The archive of $package $version on $hostedUrl has sha256 '
+            '$sha256, but vendor.lock pins ${pin.sha256}.',
+          );
+        }
+        await unpack(archive, folder);
+      },
+    );
+    return (tree, pin);
+  }
+
+  final listed = await list();
+  final expected = listed.archiveSha256;
+  if (expected == null) {
+    // Only the archive tells its hash.
+    final archive = await download(listed);
+    final sha256 = archiveSha256(archive);
+    final tree = await store.cachedTree(
+      'upstream',
+      key: key(sha256),
+      build: (folder) => unpack(archive, folder),
+    );
+    return (tree, LockedHostedSource(version, url: hostedUrl, sha256: sha256));
+  }
+  final tree = await store.cachedTree(
+    'upstream',
+    key: key(expected),
+    build: (folder) async {
+      final archive = await download(listed);
+      final sha256 = archiveSha256(archive);
+      if (sha256 != expected) {
+        throw VendorFailure(
+          ExitCode.data,
+          'The archive of $package $version on $hostedUrl has sha256 '
+          '$sha256, but the repository lists $expected.',
+        );
+      }
+      await unpack(archive, folder);
+    },
   );
+  return (tree, LockedHostedSource(version, url: hostedUrl, sha256: expected));
 }

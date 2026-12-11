@@ -152,7 +152,7 @@ Future<AddResult> _add(
       );
   final upstream = await fetchUpstream(
     ctx,
-    await project.repository(name),
+    await project.store(name),
     package: package,
     source: source,
   );

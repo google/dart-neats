@@ -13,13 +13,13 @@
 // limitations under the License.
 
 import 'dart:convert' show utf8;
-import 'dart:io' show File, Platform;
+import 'dart:io' show File;
 
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/patch_file.dart';
-import 'package:vendor/src/repository.dart';
+import 'package:vendor/src/store/tree_store.dart';
 
 import 'test_project.dart';
 
@@ -177,32 +177,28 @@ void main() {
   });
 
   test('applyTo() refuses a patch that gives text with CR LF', () async {
-    final repository = await Repository.open(
-      Git(Platform.environment, emptyFile: d.path('gitconfig')),
-      d.path('repo'),
-    );
+    final project = await TestProject.start();
+    final store = await TreeStore.open(project.context, 'foo');
     Future<TreeId> tree(String name, List<int> data) async {
       await d.dir(name, [d.file('data', data)]).create();
-      return repository.importTree(d.path(name));
+      return store.importFolder(d.path(name));
     }
 
     final binary = await tree('binary', [0, 1, 2]);
     final lf = await tree('lf', utf8.encode('a\nb\n'));
     final crLf = await tree('crlf', utf8.encode('a\r\nb\r\n'));
 
-    final toLf = PatchFile(diff: await repository.diff(binary, lf));
-    await check(toLf.applyTo(repository, binary))
-        .completes((it) => it.equals(lf));
-    await check(toLf.applyTo(repository, lf, reverse: true))
+    final toLf = PatchFile(diff: await store.diff(binary, lf));
+    await check(toLf.applyTo(store, binary)).completes((it) => it.equals(lf));
+    await check(toLf.unapplyFrom(store, lf))
         .completes((it) => it.equals(binary));
-    await check(toLf.applyTo(repository, crLf)).completes((it) => it.isNull());
+    await check(toLf.applyTo(store, crLf)).completes((it) => it.isNull());
 
-    final toCrLf = PatchFile(diff: await repository.diff(binary, crLf));
+    final toCrLf = PatchFile(diff: await store.diff(binary, crLf));
     check(toCrLf.diff).contains('GIT binary patch');
-    await check(repository.apply(binary, toCrLf.diff))
+    await check(store.apply(binary, toCrLf.diff))
         .completes((it) => it.equals(crLf));
-    await check(toCrLf.applyTo(repository, binary))
-        .completes((it) => it.isNull());
+    await check(toCrLf.applyTo(store, binary)).completes((it) => it.isNull());
   });
 
   test('withoutBinaryContents() drops the contents of binary files', () {

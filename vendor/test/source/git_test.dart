@@ -17,8 +17,7 @@ import 'dart:io' show Directory, File, Platform, Process;
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
-import 'package:vendor/src/model/config.dart';
-import 'package:vendor/src/repository.dart';
+import 'package:vendor/src/store/git_repository.dart';
 import 'package:vendor/src/source/git.dart';
 import 'package:vendor/src/util/exceptions.dart';
 
@@ -28,7 +27,7 @@ import '../test_project.dart';
 
 void main() {
   late TestProject project;
-  late Repository repository;
+  late GitRepository repository;
   late TestGitRepository upstream;
   late CommitId first;
   late CommitId second;
@@ -37,7 +36,7 @@ void main() {
   setUp(() async {
     project = await TestProject.start();
     await d.dir('app').create();
-    repository = await Repository.open(
+    repository = await GitRepository.open(
       Git(Platform.environment, emptyFile: d.path('gitconfig')),
       d.path('scratch'),
     );
@@ -66,15 +65,15 @@ void main() {
 [url "${gitPath(upstream.path)}"]
   insteadOf = https://example.invalid/upstream
 ''').create();
-    const source = GitSource('https://example.invalid/upstream');
-    final configured = await Repository.open(
+    const url = 'https://example.invalid/upstream';
+    final configured = await GitRepository.open(
       Git({
         ...Platform.environment,
         'GIT_CONFIG_GLOBAL': d.path('gitconfig-user'),
       }, emptyFile: d.path('gitconfig')),
       d.path('scratch'),
     );
-    await check(fetchGitCommit(project.context, configured, source))
+    await check(fetchGitCommit(project.context, configured, url))
         .completes((it) => it.equals(second));
     await d.nothing('hooks/ran').validate();
   });
@@ -83,7 +82,8 @@ void main() {
       fetchGitCommit(
         project.context,
         repository,
-        GitSource(url ?? upstream.path, ref: ref),
+        url ?? upstream.path,
+        ref: ref,
         commit: commit?.value,
       );
 

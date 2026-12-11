@@ -12,6 +12,7 @@ topics:
 dependencies:
   analyzer: ^13.0.0
   args: ^2.5.0
+  canonical_json: ^1.1.3
   checked_yaml: ^2.0.4
   collection: ^1.19.1
   crypto: ^3.0.0

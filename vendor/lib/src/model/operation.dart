@@ -18,7 +18,7 @@ import 'dart:io' show File;
 import 'package:json_annotation/json_annotation.dart';
 
 import '../context.dart';
-import '../repository.dart' show CommitId;
+import '../store/git_repository.dart' show CommitId;
 
 part 'operation.g.dart';
 

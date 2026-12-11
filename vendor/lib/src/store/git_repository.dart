@@ -17,9 +17,9 @@ import 'dart:io' show Directory, File, Platform, ProcessException;
 
 import 'package:path/path.dart' as p;
 
-import 'model/result.dart' show FileChange, FileChangeKind;
-import 'util/exceptions.dart';
-import 'util/process.dart';
+import '../model/result.dart' show FileChange, FileChangeKind;
+import '../util/exceptions.dart';
+import '../util/process.dart';
 
 /// Exception thrown when a `git` command fails.
 final class GitException implements Exception {
@@ -195,15 +195,15 @@ final class Git {
 String gitPath(String path) =>
     Platform.isWindows ? path.replaceAll(r'\', '/') : path;
 
-/// Id of a tree in a [Repository].
+/// Id of a tree in a [GitRepository].
 ///
 /// A tree holds the files of a folder, as `git` stores them. Folders with
 /// equal files have the same tree.
 extension type const TreeId(String value) {}
 
-/// Id of a commit in a [Repository].
+/// Id of a commit in a [GitRepository].
 ///
-/// A commit has one tree, which [Repository.treeOf] returns.
+/// A commit has one tree, which [GitRepository.treeOf] returns.
 extension type const CommitId(String value) {}
 
 /// An entry of a tree.
@@ -238,13 +238,13 @@ final class TreeEntry {
 ///
 /// Files are stored byte for byte, `git` converts no line endings. File modes
 /// are ignored: every file of a tree that is created here has mode `100644`.
-final class Repository {
+final class GitRepository {
   final Git git;
 
   /// Folder of the repository.
   final String folder;
 
-  Repository._(this.git, this.folder);
+  GitRepository._(this.git, this.folder);
 
   /// Opens the repository in [folder], creating it when missing.
   ///
@@ -255,7 +255,7 @@ final class Repository {
   /// Lock files in the repository are deleted. A command holds the lock of
   /// the root package while it runs, so they are what a command that was
   /// killed left behind.
-  static Future<Repository> open(Git git, String folder) async {
+  static Future<GitRepository> open(Git git, String folder) async {
     final repository = Directory(p.join(folder, '.git'));
     if (!File(p.join(repository.path, 'HEAD')).existsSync()) {
       Directory(folder).createSync(recursive: true);
@@ -279,7 +279,7 @@ final class Repository {
     File(p.join(repository.path, 'info', 'attributes'))
       ..parent.createSync(recursive: true)
       ..writeAsStringSync(_attributes);
-    return Repository._(git, folder);
+    return GitRepository._(git, folder);
   }
 
   Future<String> _git(
@@ -551,7 +551,7 @@ final class Repository {
   /// `null` if the patch does not apply exactly.
   ///
   /// The patch has one character for each byte, like the output of
-  /// [Repository.diff].
+  /// [GitRepository.diff].
   ///
   /// With [reverse] the patch is un-applied.
   Future<TreeId?> apply(
