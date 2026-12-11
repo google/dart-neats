@@ -172,14 +172,15 @@ Future<Uint8List> downloadArchive(VendorContext ctx, Uri url) async {
 /// SHA-256 of [archive] as lowercase hexadecimal digits.
 String archiveSha256(Uint8List archive) => sha256.convert(archive).toString();
 
-/// Extracts the [archive] of [package] [version] to [destination], which must
-/// not exist.
+/// Extracts the files of the [archive] of [package] [version] into
+/// [destination], an empty folder.
 ///
 /// The archive is extracted by `dart pub unpack`. It gets these bytes, and
 /// their hash to check them against, from a package repository that is served
 /// on the loopback interface while it runs.
 ///
-/// Throws [VendorFailure] if `dart pub unpack` fails.
+/// Throws if [destination] is not an empty folder. Throws [VendorFailure] if
+/// `dart pub unpack` fails.
 Future<void> unpackArchive(
   VendorContext ctx, {
   required String package,
@@ -187,6 +188,9 @@ Future<void> unpackArchive(
   required Uint8List archive,
   required String destination,
 }) => ctx.withTempFolder((folder) async {
+  if (Directory(destination).listSync().isNotEmpty) {
+    throw ArgumentError.value(destination, 'destination', 'Must be empty');
+  }
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   final hostedUrl = 'http://${server.address.address}:${server.port}';
   final listed = {
@@ -258,5 +262,10 @@ Future<void> unpackArchive(
   } finally {
     await server.close(force: true);
   }
-  Directory(p.join(folder, '$package-$version')).renameSync(destination);
+  // Each entry is moved: a folder cannot be renamed to one that exists on
+  // all platforms.
+  final unpacked = Directory(p.join(folder, '$package-$version'));
+  for (final entity in unpacked.listSync(followLinks: false)) {
+    entity.renameSync(p.join(destination, p.basename(entity.path)));
+  }
 });

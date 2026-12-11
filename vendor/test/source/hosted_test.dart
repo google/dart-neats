@@ -116,6 +116,7 @@ void main() {
 
   test('unpackArchive()', () async {
     project.server.requests.clear();
+    await d.dir('out').create();
     await unpackArchive(
       project.context,
       package: 'foo',
@@ -135,10 +136,22 @@ void main() {
     check(project.server.requests).isEmpty();
     // The cache of the user is left alone.
     await d.nothing('pub-cache').validate();
+
+    // A folder with files is refused.
+    await check(
+      unpackArchive(
+        project.context,
+        package: 'foo',
+        version: Version(1, 0, 0),
+        archive: project.server.archive('foo', '1.0.0'),
+        destination: d.path('out'),
+      ),
+    ).throws<ArgumentError>();
   });
 
   test('unpackArchive() of a package that needs a newer SDK', () async {
     await project.server.add(package('foo', '3.0.0', sdk: '^99.0.0'));
+    await d.dir('out').create();
     await unpackArchive(
       project.context,
       package: 'foo',
@@ -163,6 +176,7 @@ void main() {
       log: (_) {},
       warning: (_) {},
     );
+    await d.dir('out').create();
     await unpackArchive(
       context,
       package: 'foo',
@@ -174,6 +188,7 @@ void main() {
   });
 
   test('unpackArchive() of bytes that are not an archive', () async {
+    await d.dir('out').create();
     await check(
       unpackArchive(
         project.context,

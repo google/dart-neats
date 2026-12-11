@@ -13,7 +13,6 @@
 // limitations under the License.
 
 import 'dart:convert' show utf8;
-import 'dart:io' show Directory;
 import 'dart:typed_data' show Uint8List;
 
 import 'package:pubspec_parse/pubspec_parse.dart' show Pubspec;
@@ -167,17 +166,13 @@ Future<(TreeId, LockedSource)> _fetchArchive(
     return downloadArchive(ctx, listed.archiveUrl);
   }
 
-  Future<void> unpack(Uint8List archive, String folder) {
-    // The archive is extracted to a folder that does not exist.
-    Directory(folder).deleteSync();
-    return unpackArchive(
-      ctx,
-      package: package,
-      version: version,
-      archive: archive,
-      destination: folder,
-    );
-  }
+  Future<void> unpack(Uint8List archive, String folder) => unpackArchive(
+    ctx,
+    package: package,
+    version: version,
+    archive: archive,
+    destination: folder,
+  );
 
   if (pin != null) {
     final tree = await store.cachedTree(

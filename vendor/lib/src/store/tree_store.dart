@@ -13,10 +13,7 @@
 // limitations under the License.
 
 import 'dart:convert' show jsonDecode, jsonEncode;
-import 'dart:io' show Directory;
 import 'dart:typed_data' show Uint8List;
-
-import 'package:path/path.dart' as p;
 
 import '../context.dart';
 import '../model/result.dart' show FileChange;
@@ -106,10 +103,7 @@ final class TreeStore {
     if (cached != null && cached.message == message) {
       return cached.tree;
     }
-    final tree = await _ctx.withTempFolder((temporary) async {
-      // A folder of its own, [build] may replace it.
-      final folder = p.join(temporary, 'tree');
-      Directory(folder).createSync();
+    final tree = await _ctx.withTempFolder((folder) async {
       await build(folder);
       return await _repository.importTree(folder);
     });
