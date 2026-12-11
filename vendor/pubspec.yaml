@@ -28,6 +28,7 @@ dependencies:
 dev_dependencies:
   async: ^2.11.0
   build_runner: ^2.15.0
+  build_version: ^2.2.1
   checks: ^0.3.0
   json_serializable: ^6.13.2
   shelf: ^1.4.0

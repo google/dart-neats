@@ -101,10 +101,10 @@ packages:
     dependency: transitive
     description:
       name: build_version
-      sha256: "1063066ec338c18f0629d01077c9315f92fae3e7e0e06d0dc10e8aa3145d44f5"
+      sha256: "9272e5a37996196c95947738141cbfa37e3104420e6eee781e36dbaf9ac2d91e"
       url: "https://pub.dev"
     source: hosted
-    version: "2.1.3"
+    version: "2.2.1"
   built_collection:
     dependency: transitive
     description:
