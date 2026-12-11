@@ -130,6 +130,6 @@ Version? sdkLowerBound(Pubspec pubspec) => switch (pubspec.environment['sdk']) {
 };
 
 /// The `package:` URI prefix of the libraries in the vendored folder [name] of
-/// the package [rootPackage].
-String vendoredPrefix(String rootPackage, String name) =>
-    'package:$rootPackage/src/third_party/$name/lib/';
+/// the package [rootPackageName].
+String vendoredPrefix(String rootPackageName, String name) =>
+    'package:$rootPackageName/src/third_party/$name/lib/';

@@ -151,7 +151,7 @@ E f(int x) => switch (x) { 0 => .a, _ => .b };
   group('prefixRewriteWithRelative', () {
     UriRewrite reverse(String file) => prefixRewriteWithRelative(
       {'package:myapp/src/third_party/foo/lib/': 'package:foo/'},
-      rootPackage: 'myapp',
+      rootPackageName: 'myapp',
       file: file,
     );
 

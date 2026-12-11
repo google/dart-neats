@@ -144,13 +144,13 @@ extension ProjectStacks on Project {
       name,
       locked.config,
       pin: locked.source,
-      rootPackage: lock.rootPackage,
+      rootPackageName: lock.rootPackage,
     );
     Stack? stack = await newStack(
       repository,
       baseTree,
       locked,
-      rootPackage: lock.rootPackage,
+      rootPackageName: lock.rootPackage,
     );
     for (final slug in locked.patches) {
       final tree = await _requirePatch(
@@ -258,7 +258,7 @@ extension ProjectStacks on Project {
       repository,
       trees.first,
       locked,
-      rootPackage: lock.rootPackage,
+      rootPackageName: lock.rootPackage,
     );
     for (final (index, slug) in locked.patches.indexed) {
       stack = await pushPatch(repository, stack, slug, trees[index + 1]);
@@ -267,16 +267,16 @@ extension ProjectStacks on Project {
   }
 
   /// Creates a stack without patches from [baseTree], the tree that the
-  /// mechanical step gives for [locked] in the root package [rootPackage].
+  /// mechanical step gives for [locked] in the root package [rootPackageName].
   Future<Stack> newStack(
     Repository repository,
     String baseTree,
     LockedDependency locked, {
-    String? rootPackage,
+    String? rootPackageName,
   }) async => Stack(
     base: await repository.commit(
       baseTree,
-      message: _describeBase(locked, rootPackage ?? root.name),
+      message: _describeBase(locked, rootPackageName ?? root.name),
     ),
     baseTree: baseTree,
   );
@@ -476,9 +476,9 @@ extension ProjectStacks on Project {
       ));
 
   /// Identifies what the first commit of a stack was built for.
-  String _describeBase(LockedDependency locked, String rootPackage) =>
+  String _describeBase(LockedDependency locked, String rootPackageName) =>
       jsonEncode({
-        'root_package': rootPackage,
+        'root_package': rootPackageName,
         ...locked.toJson()..remove('patches'),
       });
 }

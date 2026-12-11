@@ -17,6 +17,8 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart' show RecursiveAstVisitor;
 import 'package:path/path.dart' as p;
 
+import '../util/source_edit.dart';
+
 /// Maps the URI of a directive to its replacement.
 ///
 /// Returns `null` when the URI is to be left alone.
@@ -45,8 +47,7 @@ String rewriteDirectives(
   final visitor = _DirectiveVisitor();
   unit.accept(visitor);
 
-  // Replacements as (offset, end, text), applied in source order.
-  final edits = <(int, int, String)>[];
+  final edits = <SourceEdit>[];
   for (final literal in visitor.uris) {
     final uri = literal.stringValue;
     if (literal.isSynthetic || uri == null) {
@@ -60,34 +61,30 @@ String rewriteDirectives(
     final quote = (literal is SingleStringLiteral && !literal.isSingleQuoted)
         ? '"'
         : "'";
-    edits.add((literal.offset, literal.end, '$quote$replacement$quote'));
+    edits.add(
+      SourceEdit(literal.offset, literal.end, '$quote$replacement$quote'),
+    );
   }
   if (languageVersion != null) {
     final marker = unit.languageVersionToken;
     if (marker != null) {
-      edits.add((marker.offset, marker.end, '// @dart=$languageVersion'));
+      edits.add(
+        SourceEdit(marker.offset, marker.end, '// @dart=$languageVersion'),
+      );
     } else {
       final offset = unit.scriptTag?.end ?? 0;
-      edits.add((
-        offset,
-        offset,
-        offset == 0
-            ? '// @dart=$languageVersion\n\n'
-            : '\n// @dart=$languageVersion\n',
-      ));
+      edits.add(
+        SourceEdit(
+          offset,
+          offset,
+          offset == 0
+              ? '// @dart=$languageVersion\n\n'
+              : '\n// @dart=$languageVersion\n',
+        ),
+      );
     }
   }
-  edits.sort((a, b) => a.$1.compareTo(b.$1));
-
-  final result = StringBuffer();
-  var offset = 0;
-  for (final (start, end, text) in edits) {
-    result.write(source.substring(offset, start));
-    result.write(text);
-    offset = end;
-  }
-  result.write(source.substring(offset));
-  return result.toString();
+  return SourceEdit.applyAll(source, edits);
 }
 
 /// Creates a [UriRewrite] replacing prefixes of URIs.
@@ -107,13 +104,13 @@ UriRewrite prefixRewrite(Map<String, String> prefixes) => (uri) {
 /// Creates a [UriRewrite] like [prefixRewrite] that also matches relative
 /// URIs.
 ///
-/// A relative URI in [file] that points into `lib/` of [rootPackage] is
+/// A relative URI in [file] that points into `lib/` of [rootPackageName] is
 /// treated as the `package:` URI of the library it points to. Both [file] and
 /// the folder `lib/` are relative to the root package folder, and [file] uses
 /// `/` as separator.
 UriRewrite prefixRewriteWithRelative(
   Map<String, String> prefixes, {
-  required String rootPackage,
+  required String rootPackageName,
   required String file,
 }) {
   final rewrite = prefixRewrite(prefixes);
@@ -128,7 +125,9 @@ UriRewrite prefixRewriteWithRelative(
     if (!target.startsWith('lib/')) {
       return null;
     }
-    return rewrite('package:$rootPackage/${target.substring('lib/'.length)}');
+    return rewrite(
+      'package:$rootPackageName/${target.substring('lib/'.length)}',
+    );
   };
 }
 

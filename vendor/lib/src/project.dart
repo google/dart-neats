@@ -126,7 +126,7 @@ final class Project {
   /// any patches.
   ///
   /// Fetches the package, unless [repository] holds it already, and runs the
-  /// mechanical step for the root package named [rootPackage], unless
+  /// mechanical step for the root package named [rootPackageName], unless
   /// [repository] holds its result for the same input and the same SDK. When
   /// [pin] is given the package must be what was pinned.
   ///
@@ -137,20 +137,20 @@ final class Project {
     String name,
     VendoredDependency dependency, {
     LockedSource? pin,
-    String? rootPackage,
+    String? rootPackageName,
   }) {
     final key = jsonEncode([
       name,
       dependency.toJson(),
       pin?.toJson(),
-      rootPackage ?? root.name,
+      rootPackageName ?? root.name,
     ]);
     return _bases[key] ??= _buildBase(
       repository,
       name,
       dependency,
       pin: pin,
-      rootPackage: rootPackage ?? root.name,
+      rootPackageName: rootPackageName ?? root.name,
     );
   }
 
@@ -162,7 +162,7 @@ final class Project {
     String name,
     VendoredDependency dependency, {
     required LockedSource? pin,
-    required String rootPackage,
+    required String rootPackageName,
   }) async {
     final upstream = await fetchUpstream(
       ctx,
@@ -184,7 +184,7 @@ final class Project {
       'language_version': dependency.languageVersion.toJson(),
       'import_rewrites': dependency.importRewrites,
       'include': dependency.include,
-      'root_package': rootPackage,
+      'root_package': rootPackageName,
       'root_language_version': root.languageVersion,
     });
     final built = await repository.readCommit(_baseRef);
@@ -197,13 +197,13 @@ final class Project {
       await repository.exportTree(upstream.tree, source);
       await buildVendoredPackage(
         ctx,
-        upstream: source,
-        output: output,
+        upstreamFolder: source,
+        outputFolder: output,
         name: name,
         dependency: dependency,
         upstreamPubspec: upstream.pubspec,
         links: upstream.links,
-        rootPackage: rootPackage,
+        rootPackageName: rootPackageName,
         rootLanguageVersion: root.languageVersion,
       );
       return await _folderTree(repository, output, name);

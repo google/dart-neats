@@ -30,9 +30,9 @@ import 'rewrite.dart';
 /// Builds the vendored form of a package from its pristine files.
 ///
 /// This is the mechanical step, the part of vendoring that needs no human:
-///  1. files matching [VendoredDependency.include] are copied from [upstream]
-///     to [output], text files with LF line endings and `pubspec.yaml`
-///     renamed to `vendored-pubspec.yaml`,
+///  1. files matching [VendoredDependency.include] are copied from
+///     [upstreamFolder] to [outputFolder], text files with LF line endings
+///     and `pubspec.yaml` renamed to `vendored-pubspec.yaml`,
 ///  2. `analysis_options.yaml` is replaced by a generated one,
 ///  3. URIs of the package itself and of the packages in
 ///     [VendoredDependency.importRewrites] are rewritten in the directives of
@@ -42,10 +42,10 @@ import 'rewrite.dart';
 ///  5. Dart files are formatted with `dart format`, at the language version
 ///     [rootLanguageVersion].
 ///
-/// The folder [output] is created, [name] is the name of the vendored folder
-/// it will become in the package [rootPackage]. The paths in [links] are the
-/// symbolic links and submodules of the package, each with what it is.
-/// [upstream] does not have what they lead to.
+/// The folder [outputFolder] is created, [name] is the name of the vendored
+/// folder it will become in the package [rootPackageName]. The paths in
+/// [links] are the symbolic links and submodules of the package, each with
+/// what it is. [upstreamFolder] does not have what they lead to.
 ///
 /// Throws [VendorFailure] if:
 ///  * a path in [links] matches [VendoredDependency.include],
@@ -55,13 +55,13 @@ import 'rewrite.dart';
 ///  * `dart format` cannot be run.
 Future<void> buildVendoredPackage(
   VendorContext ctx, {
-  required String upstream,
-  required String output,
+  required String upstreamFolder,
+  required String outputFolder,
   required String name,
   required VendoredDependency dependency,
   required Pubspec upstreamPubspec,
   required Map<String, String> links,
-  required String rootPackage,
+  required String rootPackageName,
   required String rootLanguageVersion,
 }) async {
   final include = [
@@ -82,10 +82,10 @@ Future<void> buildVendoredPackage(
     );
   }
   final rewrite = prefixRewrite({
-    'package:${dependency.package}/': vendoredPrefix(rootPackage, name),
+    'package:${dependency.package}/': vendoredPrefix(rootPackageName, name),
     for (final MapEntry(key: from, value: to)
         in dependency.importRewrites.entries)
-      'package:$from/': vendoredPrefix(rootPackage, to),
+      'package:$from/': vendoredPrefix(rootPackageName, to),
   });
   final languageVersion = switch (dependency.languageVersion) {
     InheritLanguageVersion() => null,
@@ -101,12 +101,12 @@ Future<void> buildVendoredPackage(
   };
 
   String? upstreamAnalysisOptions;
-  for (final path in _listFiles(upstream)) {
+  for (final path in _listFiles(upstreamFolder)) {
     if (!include.any((glob) => glob.matches(path))) {
       continue;
     }
     final bytes = readFile(
-      File(p.joinAll([upstream, ...path.split('/')])),
+      File(p.joinAll([upstreamFolder, ...path.split('/')])),
       '$path of package ${dependency.package}',
     );
     if (path == 'analysis_options.yaml') {
@@ -115,7 +115,7 @@ Future<void> buildVendoredPackage(
     }
     final target = File(
       p.joinAll([
-        output,
+        outputFolder,
         ...(path == 'pubspec.yaml' ? 'vendored-pubspec.yaml' : path).split('/'),
       ]),
     )..parent.createSync(recursive: true);
@@ -128,7 +128,7 @@ Future<void> buildVendoredPackage(
       rewriteDirectives(text, rewrite, languageVersion: languageVersion),
     );
   }
-  File(p.join(output, 'analysis_options.yaml'))
+  File(p.join(outputFolder, 'analysis_options.yaml'))
     ..parent.createSync(recursive: true)
     ..writeAsStringSync(generatedAnalysisOptions(upstreamAnalysisOptions));
 
@@ -136,8 +136,8 @@ Future<void> buildVendoredPackage(
   // unformatted.
   final result = await runProcess(
     ctx.dartExecutable,
-    ['format', '--language-version=$rootLanguageVersion', output],
-    workingDirectory: output,
+    ['format', '--language-version=$rootLanguageVersion', outputFolder],
+    workingDirectory: outputFolder,
     environment: ctx.environment,
   );
   if (result.exitCode != 0 && result.exitCode != 65) {

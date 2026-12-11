@@ -35,7 +35,7 @@ import 'rewrite.dart';
 /// Returns the paths of the files that changed, relative to the root package.
 List<String> rewriteRootImports(
   VendorContext ctx, {
-  required String rootPackage,
+  required String rootPackageName,
   required Map<String, String> applied,
   required Map<String, String> desired,
   required Iterable<String> vendored,
@@ -43,13 +43,13 @@ List<String> rewriteRootImports(
   final forward = {
     for (final MapEntry(key: from, value: to) in desired.entries)
       if (!applied.containsKey(from))
-        'package:$from/': vendoredPrefix(rootPackage, to),
+        'package:$from/': vendoredPrefix(rootPackageName, to),
   };
   final backward = {
     for (final MapEntry(key: from, value: to) in applied.entries)
       if (desired[from] != to)
-        vendoredPrefix(rootPackage, to): switch (desired[from]) {
-          final target? => vendoredPrefix(rootPackage, target),
+        vendoredPrefix(rootPackageName, to): switch (desired[from]) {
+          final target? => vendoredPrefix(rootPackageName, target),
           null => 'package:$from/',
         },
   };
@@ -73,7 +73,7 @@ List<String> rewriteRootImports(
     final apply = prefixRewrite(forward);
     final reverse = prefixRewriteWithRelative(
       backward,
-      rootPackage: rootPackage,
+      rootPackageName: rootPackageName,
       file: path,
     );
     final result = rewriteDirectives(

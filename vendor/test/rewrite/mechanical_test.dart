@@ -43,8 +43,8 @@ void main() {
     Map<String, String> links = const {},
   }) => buildVendoredPackage(
     project.context,
-    upstream: d.path('upstream'),
-    output: d.path('output'),
+    upstreamFolder: d.path('upstream'),
+    outputFolder: d.path('output'),
     name: name,
     dependency: VendoredDependency(
       package: 'foo',
@@ -57,7 +57,7 @@ void main() {
       File(d.path('upstream/pubspec.yaml')).readAsStringSync(),
     ),
     links: links,
-    rootPackage: 'myapp',
+    rootPackageName: 'myapp',
     rootLanguageVersion: rootLanguageVersion,
   );
 

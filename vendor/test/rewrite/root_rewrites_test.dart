@@ -55,7 +55,7 @@ import '../lib/src/third_party/bar/lib/src/x.dart';
     Map<String, String> desired = const {},
   }) => rewriteRootImports(
     project.context,
-    rootPackage: 'myapp',
+    rootPackageName: 'myapp',
     applied: applied,
     desired: desired,
     vendored: ['foo', 'bar'],

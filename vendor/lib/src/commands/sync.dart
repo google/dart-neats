@@ -83,7 +83,7 @@ Future<SyncResult> sync(
 
   final rewritten = rewriteRootImports(
     ctx,
-    rootPackage: project.root.name,
+    rootPackageName: project.root.name,
     applied: project.lock.importRewrites,
     desired: project.config.importRewrites,
     vendored: vendored,
