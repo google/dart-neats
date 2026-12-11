@@ -43,9 +43,9 @@ final _commitId = RegExp(r'^[0-9a-f]{7,40}$');
 ///
 /// Returns `null` if [commit] has no folder [path], which is normalized the
 /// way `dart pub` normalizes the `path` of a git dependency.
-Future<(String, List<UnsupportedEntry>)?> readPackage(
+Future<(TreeId, List<UnsupportedEntry>)?> readPackage(
   Repository repository, {
-  required String commit,
+  required CommitId commit,
   required String path,
 }) async {
   final trees = _Trees(repository);
@@ -59,7 +59,7 @@ Future<(String, List<UnsupportedEntry>)?> readPackage(
     if (entry == null || !entry.isFolder) {
       return null;
     }
-    folders.add(entry.id);
+    folders.add(TreeId(entry.id));
   }
 
   final files = <String, String>{};
@@ -161,7 +161,7 @@ final class _Trees {
 
   /// The entries of the trees listed so far, by name. The key is the id of
   /// the tree.
-  final _listed = <String, Map<String, TreeEntry>>{};
+  final _listed = <TreeId, Map<String, TreeEntry>>{};
 
   /// The paths that the symbolic links read so far point to. The key is the
   /// id of the link.
@@ -170,7 +170,7 @@ final class _Trees {
   _Trees(this._repository);
 
   /// Lists the entries of [tree] by name.
-  Future<Map<String, TreeEntry>> list(String tree) async => _listed[tree] ??= {
+  Future<Map<String, TreeEntry>> list(TreeId tree) async => _listed[tree] ??= {
     for (final entry in (await _repository.entries(tree))!) entry.path: entry,
   };
 
@@ -178,7 +178,7 @@ final class _Trees {
   ///
   /// The folder is given as its trees, from the root of the repository down
   /// to the folder itself. Symbolic links are followed, [path] may name one.
-  Future<_Target> follow(List<String> from, String path) async {
+  Future<_Target> follow(List<TreeId> from, String path) async {
     final folders = [...from];
     // The names that are still to be followed, the next one last.
     final names = path.split('/').reversed.toList();
@@ -200,7 +200,7 @@ final class _Trees {
         return const _Missing();
       }
       if (entry.isFolder) {
-        folders.add(entry.id);
+        folders.add(TreeId(entry.id));
         continue;
       }
       if (entry.isLink) {
@@ -243,14 +243,17 @@ final class _Trees {
 /// helpers, SSH setups and URL rewrites apply.
 ///
 /// Throws [VendorFailure] if the commit cannot be fetched.
-Future<String> fetchGitCommit(
+Future<CommitId> fetchGitCommit(
   VendorContext ctx,
   Repository repository,
   GitSource source, {
   String? commit,
 }) async {
-  if (commit != null && await repository.resolve('$commit^{commit}') != null) {
-    return commit;
+  if (commit != null) {
+    final held = await repository.resolveCommit(commit);
+    if (held != null) {
+      return held;
+    }
   }
   // A path is relative to the root package, not to the scratch repository.
   final url =
@@ -264,7 +267,7 @@ Future<String> fetchGitCommit(
   final fetched = await repository.fetch(url, [ref]);
   if (commit == null) {
     final resolved = fetched.exitCode == 0
-        ? await repository.resolve('FETCH_HEAD^{commit}')
+        ? await repository.resolveCommit('FETCH_HEAD')
         : null;
     if (resolved != null) {
       return resolved;
@@ -276,7 +279,7 @@ Future<String> fetchGitCommit(
         '+refs/heads/*:refs/vendor/remote/heads/*',
         '+refs/tags/*:refs/vendor/remote/tags/*',
       ]);
-      final resolved = await repository.resolve('$ref^{commit}');
+      final resolved = await repository.resolveCommit(ref);
       if (resolved != null) {
         return resolved;
       }
@@ -287,16 +290,17 @@ Future<String> fetchGitCommit(
     );
   }
 
-  if (await repository.resolve('$commit^{commit}') == null) {
+  if (await repository.resolveCommit(commit) == null) {
     // The commit is no longer in the history of the ref.
     await repository.fetch(url, [commit]);
   }
-  if (await repository.resolve('$commit^{commit}') == null) {
+  final pinned = await repository.resolveCommit(commit);
+  if (pinned == null) {
     throw VendorFailure(
       ExitCode.unavailable,
       'Unable to fetch commit $commit, which vendor.lock pins, from '
       '${source.url}.\n${fetched.stderr.trim()}',
     );
   }
-  return commit;
+  return pinned;
 }

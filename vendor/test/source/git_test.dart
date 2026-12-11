@@ -30,9 +30,9 @@ void main() {
   late TestProject project;
   late Repository repository;
   late TestGitRepository upstream;
-  late String first;
-  late String second;
-  late String feature;
+  late CommitId first;
+  late CommitId second;
+  late CommitId feature;
 
   setUp(() async {
     project = await TestProject.start();
@@ -79,12 +79,12 @@ void main() {
     await d.nothing('hooks/ran').validate();
   });
 
-  Future<String> fetch({String? ref, String? commit, String? url}) =>
+  Future<CommitId> fetch({String? ref, CommitId? commit, String? url}) =>
       fetchGitCommit(
         project.context,
         repository,
         GitSource(url ?? upstream.path, ref: ref),
-        commit: commit,
+        commit: commit?.value,
       );
 
   test('fetches the default branch, a branch, a tag and a commit', () async {
@@ -94,11 +94,11 @@ void main() {
     await check(fetch(ref: 'refs/heads/feature'))
         .completes((it) => it.equals(feature));
     await check(fetch(ref: 'v1')).completes((it) => it.equals(first));
-    await check(fetch(ref: first)).completes((it) => it.equals(first));
-    await check(fetch(ref: feature.substring(0, 10)))
+    await check(fetch(ref: first.value)).completes((it) => it.equals(first));
+    await check(fetch(ref: feature.value.substring(0, 10)))
         .completes((it) => it.equals(feature));
     for (final commit in [first, second, feature]) {
-      await check(repository.readFile(commit, 'a.txt'))
+      await check(repository.readFile(await repository.treeOf(commit), 'a.txt'))
           .completes((it) => it.isNotNull());
     }
   });
@@ -122,7 +122,7 @@ void main() {
     final third = await upstream.commit([d.file('a.txt', '3\n')]);
     await check(fetch(ref: 'main', commit: second))
         .completes((it) => it.equals(second));
-    await check(repository.resolve('$third^{commit}'))
+    await check(repository.resolveCommit(third.value))
         .completes((it) => it.equals(third));
     // The pin wins over what the ref names now.
     await check(fetch(ref: 'main', commit: first))
@@ -130,11 +130,12 @@ void main() {
   });
 
   test('fails when the pinned commit is gone', () async {
-    await check(fetch(ref: 'main', commit: '1' * 40)).throws<VendorFailure>(
-      (it) => it.message.contains(
-        'Unable to fetch commit ${'1' * 40}, which vendor.lock pins',
-      ),
-    );
+    await check(fetch(ref: 'main', commit: CommitId('1' * 40)))
+        .throws<VendorFailure>(
+          (it) => it.message.contains(
+            'Unable to fetch commit ${'1' * 40}, which vendor.lock pins',
+          ),
+        );
   });
 
   test('fails for a ref or repository that does not exist', () async {
@@ -155,7 +156,7 @@ void main() {
   });
 
   group('readPackage()', () {
-    late String commit;
+    late CommitId commit;
 
     /// Commits a package in `pkgs/foo` with [links], which maps the path of
     /// a link in the package to the path it points to.

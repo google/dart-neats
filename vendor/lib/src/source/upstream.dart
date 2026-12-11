@@ -100,7 +100,7 @@ Future<Upstream> fetchUpstream(
   );
 }
 
-Future<(String, LockedSource, List<UnsupportedEntry>)> _fetchGit(
+Future<(TreeId, LockedSource, List<UnsupportedEntry>)> _fetchGit(
   VendorContext ctx,
   Repository repository,
   String package,
@@ -129,13 +129,13 @@ Future<(String, LockedSource, List<UnsupportedEntry>)> _fetchGit(
           source.url,
           ref: source.ref,
           path: source.path,
-          commit: commit,
+          commit: commit.value,
         ),
     unsupportedEntries,
   );
 }
 
-Future<(String, LockedSource, List<UnsupportedEntry>)> _fetchHosted(
+Future<(TreeId, LockedSource, List<UnsupportedEntry>)> _fetchHosted(
   VendorContext ctx,
   Repository repository,
   String package,
@@ -163,7 +163,7 @@ Future<(String, LockedSource, List<UnsupportedEntry>)> _fetchHosted(
   );
 }
 
-Future<(String, LockedSource)> _fetchArchive(
+Future<(TreeId, LockedSource)> _fetchArchive(
   VendorContext ctx,
   Repository repository,
   String package,

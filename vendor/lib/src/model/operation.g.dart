@@ -15,7 +15,10 @@ Operation _$OperationFromJson(Map json) =>
           'locked',
           (v) => Map<String, Object?>.from(v as Map),
         ),
-        tip: $checkedConvert('tip', (v) => v as String),
+        tip: $checkedConvert(
+          'tip',
+          (v) => const _CommitIdConverter().fromJson(v as String),
+        ),
         applied: $checkedConvert(
           'applied',
           (v) => (v as List<dynamic>).map((e) => e as String).toList(),
@@ -37,7 +40,7 @@ Map<String, dynamic> _$OperationToJson(Operation instance) => <String, dynamic>{
   'command': instance.command,
   'name': instance.name,
   'locked': instance.locked,
-  'tip': instance.tip,
+  'tip': const _CommitIdConverter().toJson(instance.tip),
   'applied': instance.applied,
   'conflict': instance.conflict,
   'files': instance.files,

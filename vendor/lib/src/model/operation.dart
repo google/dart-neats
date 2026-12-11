@@ -18,6 +18,7 @@ import 'dart:io' show File;
 import 'package:json_annotation/json_annotation.dart';
 
 import '../context.dart';
+import '../repository.dart' show CommitId;
 
 part 'operation.g.dart';
 
@@ -40,7 +41,8 @@ final class Operation {
   final Map<String, Object?> locked;
 
   /// Commit that the stack being built ends in.
-  final String tip;
+  @_CommitIdConverter()
+  final CommitId tip;
 
   /// Names of the patches applied in the stack being built.
   final List<String> applied;
@@ -95,4 +97,15 @@ final class Operation {
       file.deleteSync();
     }
   }
+}
+
+/// Converts a [CommitId] to the string that JSON has for it.
+final class _CommitIdConverter extends JsonConverter<CommitId, String> {
+  const _CommitIdConverter();
+
+  @override
+  CommitId fromJson(String json) => CommitId(json);
+
+  @override
+  String toJson(CommitId object) => object.value;
 }

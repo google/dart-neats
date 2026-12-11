@@ -19,6 +19,7 @@ import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/model/lock.dart';
 import 'package:vendor/src/model/result.dart';
+import 'package:vendor/src/repository.dart' show CommitId;
 import 'package:vendor/src/util/exceptions.dart';
 
 import '../test_git_repository.dart';
@@ -27,7 +28,7 @@ import '../test_project.dart';
 void main() {
   late TestProject project;
   late TestGitRepository upstream;
-  late String first;
+  late CommitId first;
 
   String vendorYaml({String ref = 'main'}) =>
       '''
@@ -73,7 +74,7 @@ vendored_dependencies:
                 .source
             as LockedGitSource;
     check((source.url, source.ref, source.path, source.commit))
-        .equals((upstream.path, 'main', 'pkgs/foo', first));
+        .equals((upstream.path, 'main', 'pkgs/foo', first.value));
     await d.dir('app', [
       d.dir('lib/src/third_party/foo', [
         d.file('vendored-pubspec.yaml', contains('name: foo')),

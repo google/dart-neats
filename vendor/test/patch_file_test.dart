@@ -181,7 +181,7 @@ void main() {
       Git(Platform.environment, emptyFile: d.path('gitconfig')),
       d.path('repo'),
     );
-    Future<String> tree(String name, List<int> data) async {
+    Future<TreeId> tree(String name, List<int> data) async {
       await d.dir(name, [d.file('data', data)]).create();
       return repository.importTree(d.path(name));
     }

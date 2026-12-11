@@ -17,6 +17,7 @@ import '../model/operation.dart';
 import '../model/result.dart';
 import '../patch_file.dart';
 import '../project.dart';
+import '../repository.dart';
 import '../util/exceptions.dart';
 
 /// Checks that the vendored folders are what `vendor.yaml` asks for.
@@ -84,7 +85,7 @@ Future<VerifyResult> verify(VendorContext ctx) async {
         locked.config,
         pin: locked.source,
       );
-      String? tree = base;
+      TreeId? tree = base;
       for (final slug in locked.patches) {
         final file = PatchFile.read(ctx, name, slug);
         tree = await file?.applyTo(repository, tree!);

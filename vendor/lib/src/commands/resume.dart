@@ -64,7 +64,7 @@ Future<Result> continueOperation(VendorContext ctx) async {
   }
 
   final locked = LockedDependency.fromJson(operation.locked);
-  final applied = await repository.resolve(appliedRef);
+  final applied = await repository.resolveCommit(appliedRef);
   final outcome = await project.applyPatches(
     repository,
     name,
@@ -134,7 +134,7 @@ Future<AbortResult> abortOperation(VendorContext ctx) async {
   final operation = _requireOperation(ctx);
   final name = operation.name;
   final repository = await project.repository(name);
-  final applied = await repository.resolve(appliedRef);
+  final applied = await repository.resolveCommit(appliedRef);
   Operation.clear(ctx);
   if (applied == null) {
     // The scratch repository was deleted since the command stopped.

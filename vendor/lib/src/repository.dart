@@ -195,6 +195,17 @@ final class Git {
 String gitPath(String path) =>
     Platform.isWindows ? path.replaceAll(r'\', '/') : path;
 
+/// Id of a tree in a [Repository].
+///
+/// A tree holds the files of a folder, as `git` stores them. Folders with
+/// equal files have the same tree.
+extension type const TreeId(String value) {}
+
+/// Id of a commit in a [Repository].
+///
+/// A commit has one tree, which [Repository.treeOf] returns.
+extension type const CommitId(String value) {}
+
 /// An entry of a tree.
 final class TreeEntry {
   /// Path relative to the root of the tree, with `/` as separator.
@@ -287,7 +298,7 @@ final class Repository {
   /// File modes are ignored: every file of the tree has mode `100644`,
   /// whatever the folder or the patch it comes from says. Every tree that
   /// is created in the repository is stored here.
-  Future<String> _writeTree() async {
+  Future<TreeId> _writeTree() async {
     final entries = await _git(['ls-files', '--stage', '-z']);
     // An entry is `<mode> <id> <stage>\t<path>`.
     final executable = [
@@ -302,11 +313,11 @@ final class Repository {
         '--index-info',
       ], stdin: executable.join());
     }
-    return (await _git(['write-tree'])).trim();
+    return TreeId((await _git(['write-tree'])).trim());
   }
 
   /// Stores the files in [directory] as a tree and returns its id.
-  Future<String> importTree(String directory) async {
+  Future<TreeId> importTree(String directory) async {
     await _git(['read-tree', '--empty']);
     await _git([
       '--work-tree=${gitPath(directory)}',
@@ -319,9 +330,9 @@ final class Repository {
   }
 
   /// Writes the files of [tree] into [directory], which is created.
-  Future<void> exportTree(String tree, String directory) async {
+  Future<void> exportTree(TreeId tree, String directory) async {
     Directory(directory).createSync(recursive: true);
-    await _git(['read-tree', tree]);
+    await _git(['read-tree', tree.value]);
     await _git([
       '--work-tree=${gitPath(directory)}',
       'checkout-index',
@@ -334,32 +345,37 @@ final class Repository {
   /// Creates a commit of [tree] and returns its id.
   ///
   /// Equal arguments give the same commit id.
-  Future<String> commit(
-    String tree, {
-    List<String> parents = const [],
+  Future<CommitId> commit(
+    TreeId tree, {
+    List<CommitId> parents = const [],
     required String message,
-  }) async => (await _git([
-    'commit-tree',
-    tree,
-    for (final parent in parents) ...['-p', parent],
-  ], stdin: message)).trim();
+  }) async => CommitId(
+    (await _git([
+      'commit-tree',
+      tree.value,
+      for (final parent in parents) ...['-p', parent.value],
+    ], stdin: message)).trim(),
+  );
 
-  /// Returns the id of the object [revision] names, or `null` if there is no
-  /// such object.
-  Future<String?> resolve(String revision) async {
+  /// Returns the commit that [revision] names, or `null` if there is no such
+  /// commit.
+  ///
+  /// The [revision] is the name of a ref, the id of a commit that the
+  /// repository need not hold, or anything else `git` takes for a commit.
+  Future<CommitId?> resolveCommit(String revision) async {
     final result = await git.tryRun([
       'rev-parse',
       '--verify',
       '--quiet',
       '--end-of-options',
-      revision,
+      '$revision^{commit}',
     ], workingDirectory: folder);
-    return result.exitCode == 0 ? result.stdout.trim() : null;
+    return result.exitCode == 0 ? CommitId(result.stdout.trim()) : null;
   }
 
   /// Reads the commit that [revision] names, or returns `null` if there is no
   /// such commit.
-  Future<({String commit, String tree, String message})?> readCommit(
+  Future<({CommitId commit, TreeId tree, String message})?> readCommit(
     String revision,
   ) async {
     final result = await git.tryRun([
@@ -373,16 +389,26 @@ final class Repository {
       return null;
     }
     final [commit, tree, message] = result.stdout.split('\x00');
-    return (commit: commit, tree: tree, message: message.trim());
+    return (
+      commit: CommitId(commit),
+      tree: TreeId(tree),
+      message: message.trim(),
+    );
   }
 
-  /// Returns the id of the tree of [commit].
-  Future<String> treeOf(String commit) async =>
-      (await _git(['rev-parse', '--verify', '$commit^{tree}'])).trim();
+  /// Returns the tree of [commit].
+  Future<TreeId> treeOf(CommitId commit) async =>
+      TreeId((await _git(['rev-parse', '--verify', '$commit^{tree}'])).trim());
+
+  /// Returns the tree of the parent of [commit].
+  ///
+  /// Throws [GitException] if [commit] has no parent.
+  Future<TreeId> parentTreeOf(CommitId commit) async =>
+      TreeId((await _git(['rev-parse', '--verify', '$commit^^{tree}'])).trim());
 
   /// Makes [ref] point to [commit].
-  Future<void> updateRef(String ref, String commit) =>
-      _git(['update-ref', '--no-deref', ref, commit]);
+  Future<void> updateRef(String ref, CommitId commit) =>
+      _git(['update-ref', '--no-deref', ref, commit.value]);
 
   /// Deletes [ref], if it exists.
   Future<void> deleteRef(String ref) => _git(['update-ref', '-d', ref]);
@@ -392,7 +418,7 @@ final class Repository {
   ///
   /// With [binary] the contents have one character for each byte.
   Future<String?> readFile(
-    String tree,
+    TreeId tree,
     String path, {
     bool binary = false,
   }) async {
@@ -414,7 +440,7 @@ final class Repository {
   /// With [recursive] the entries of folders are listed instead of the
   /// folders.
   Future<List<TreeEntry>?> entries(
-    String tree, {
+    TreeId tree, {
     bool recursive = false,
   }) async {
     final result = await git.tryRun([
@@ -422,7 +448,7 @@ final class Repository {
       '-z',
       if (recursive) '-r',
       '--end-of-options',
-      tree,
+      tree.value,
     ], workingDirectory: folder);
     if (result.exitCode != 0) {
       return null;
@@ -440,8 +466,8 @@ final class Repository {
   /// to the id of the contents of the file.
   ///
   /// An entry that is at such a path already is replaced.
-  Future<String> withFiles(String tree, Map<String, String> files) async {
-    await _git(['read-tree', tree]);
+  Future<TreeId> withFiles(TreeId tree, Map<String, String> files) async {
+    await _git(['read-tree', tree.value]);
     await _git(
       ['update-index', '-z', '--index-info'],
       stdin: [
@@ -480,7 +506,7 @@ final class Repository {
   ///
   /// The history must be linear. Returns an empty list if [head] does not
   /// name a commit.
-  Future<List<({String commit, String tree, String subject})>> history(
+  Future<List<({CommitId commit, TreeId tree, String subject})>> history(
     String head,
   ) async {
     final result = await git.tryRun([
@@ -496,7 +522,11 @@ final class Repository {
     return [
       for (final line in const LineSplitter().convert(result.stdout))
         if (line.split('\t') case [final commit, final tree, ...final subject])
-          (commit: commit, tree: tree, subject: subject.join('\t')),
+          (
+            commit: CommitId(commit),
+            tree: TreeId(tree),
+            subject: subject.join('\t'),
+          ),
     ];
   }
 
@@ -508,31 +538,31 @@ final class Repository {
   ///
   /// The patch has one character for each byte of the output, the lines of a
   /// file in it need not be UTF-8.
-  Future<String> diff(String from, String to) => _git([
+  Future<String> diff(TreeId from, TreeId to) => _git([
     'diff',
     '--binary',
     '--full-index',
     '--no-renames',
-    from,
-    to,
+    from.value,
+    to.value,
   ], binary: true);
 
-  /// Applies the patch [diff] to [tree] and returns the id of the resulting
-  /// tree, or `null` if the patch does not apply exactly.
+  /// Applies the patch [diff] to [tree] and returns the resulting tree, or
+  /// `null` if the patch does not apply exactly.
   ///
   /// The patch has one character for each byte, like the output of
   /// [Repository.diff].
   ///
   /// With [reverse] the patch is un-applied.
-  Future<String?> apply(
-    String tree,
+  Future<TreeId?> apply(
+    TreeId tree,
     String diff, {
     bool reverse = false,
   }) async {
     if (diff.trim().isEmpty) {
       return tree;
     }
-    await _git(['read-tree', tree]);
+    await _git(['read-tree', tree.value]);
     final result = await git.tryRun(
       ['apply', '--cached', if (reverse) '--reverse', '-'],
       workingDirectory: folder,
@@ -552,16 +582,21 @@ final class Repository {
   /// lists the files concerned and the tree holds them with conflict markers.
   ///
   /// This uses the working tree of the repository.
-  Future<({String tree, List<String> conflicts})> cherryPick(
-    String commit, {
-    required String onto,
+  Future<({TreeId tree, List<String> conflicts})> cherryPick(
+    CommitId commit, {
+    required CommitId onto,
   }) async {
     // The index may hold the files of a folder. From an empty one, every
     // file of [onto] is written to the working tree.
     await _git(['read-tree', '--empty']);
-    await _git(['checkout', '--quiet', '--force', '--detach', onto]);
+    await _git(['checkout', '--quiet', '--force', '--detach', onto.value]);
     await _git(['clean', '--quiet', '--force', '-d', '-x']);
-    final arguments = ['cherry-pick', '--no-commit', '--allow-empty', commit];
+    final arguments = [
+      'cherry-pick',
+      '--no-commit',
+      '--allow-empty',
+      commit.value,
+    ];
     final result = await git.tryRun(arguments, workingDirectory: folder);
     try {
       var conflicts = const <String>[];
@@ -590,15 +625,15 @@ final class Repository {
   }
 
   /// Lists the files that differ between the trees [from] and [to].
-  Future<List<FileChange>> changes(String from, String to) async {
+  Future<List<FileChange>> changes(TreeId from, TreeId to) async {
     final output = await _git([
       'diff-tree',
       '-r',
       '-z',
       '--name-status',
       '--no-renames',
-      from,
-      to,
+      from.value,
+      to.value,
     ]);
     final fields = output.split('\x00');
     return [

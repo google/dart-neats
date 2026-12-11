@@ -35,10 +35,10 @@ String poppedRef(String slug) => 'refs/vendor/popped/$slug';
 /// new stack.
 final class Stack {
   /// Commit holding the vendored package without patches.
-  final String base;
+  final CommitId base;
 
   /// Tree of [base].
-  final String baseTree;
+  final TreeId baseTree;
 
   /// The applied patches, in order.
   final List<StackPatch> patches;
@@ -46,10 +46,10 @@ final class Stack {
   Stack({required this.base, required this.baseTree, this.patches = const []});
 
   /// Last commit of the stack.
-  String get tip => patches.isEmpty ? base : patches.last.commit;
+  CommitId get tip => patches.isEmpty ? base : patches.last.commit;
 
   /// Tree of [tip], the contents the vendored folder should have.
-  String get tipTree => patches.isEmpty ? baseTree : patches.last.tree;
+  TreeId get tipTree => patches.isEmpty ? baseTree : patches.last.tree;
 
   /// Names of the applied patches, in order.
   List<String> get slugs => [for (final patch in patches) patch.slug];
@@ -68,13 +68,13 @@ final class StackPatch({
   required final String slug,
 
   /// Commit whose difference to its parent is the patch.
-  required final String commit,
+  required final CommitId commit,
 
   /// Tree of [commit].
-  required final String tree,
+  required final TreeId tree,
 
   /// Tree of the parent of [commit], what the patch applies to.
-  required final String parentTree,
+  required final TreeId parentTree,
 });
 
 /// Outcome of applying patches to a [Stack].
@@ -96,7 +96,7 @@ final class StackConflict extends StackOutcome {
   final String slug;
 
   /// Tree of the attempt, with conflict markers in [files].
-  final String tree;
+  final TreeId tree;
 
   /// Files with conflicts, relative to the vendored folder.
   final List<String> files;
@@ -270,7 +270,7 @@ extension ProjectStacks on Project {
   /// mechanical step gives for [locked] in the root package [rootPackageName].
   Future<Stack> newStack(
     Repository repository,
-    String baseTree,
+    TreeId baseTree,
     LockedDependency locked, {
     String? rootPackageName,
   }) async => Stack(
@@ -286,7 +286,7 @@ extension ProjectStacks on Project {
     Repository repository,
     Stack stack,
     String slug,
-    String tree,
+    TreeId tree,
   ) async => Stack(
     base: stack.base,
     baseTree: stack.baseTree,
@@ -306,11 +306,11 @@ extension ProjectStacks on Project {
   );
 
   /// Reads the stack that ends in the commit [tip] from [repository].
-  Future<Stack> readStack(Repository repository, String tip) async =>
-      _stackOf(await repository.history(tip));
+  Future<Stack> readStack(Repository repository, CommitId tip) async =>
+      _stackOf(await repository.history(tip.value));
 
   Stack _stackOf(
-    List<({String commit, String tree, String subject})> history,
+    List<({CommitId commit, TreeId tree, String subject})> history,
   ) => Stack(
     base: history.first.commit,
     baseTree: history.first.tree,
@@ -394,7 +394,7 @@ extension ProjectStacks on Project {
     String slug,
     PatchFile file,
   ) async {
-    final commit = await repository.resolve(poppedRef(slug));
+    final commit = await repository.resolveCommit(poppedRef(slug));
     if (commit == null) {
       return null;
     }
@@ -402,7 +402,7 @@ extension ProjectStacks on Project {
       slug: slug,
       commit: commit,
       tree: await repository.treeOf(commit),
-      parentTree: await repository.treeOf('$commit^'),
+      parentTree: await repository.parentTreeOf(commit),
     );
     final diff = await repository.diff(patch.parentTree, patch.tree);
     return await _isPatch(repository, file, diff, patch) ? patch : null;
@@ -420,7 +420,7 @@ extension ProjectStacks on Project {
     String name,
     Stack stack,
     LockedDependency locked, {
-    required String? disk,
+    required TreeId? disk,
   }) async {
     if (stack.tipTree != disk) {
       await place(repository, name, stack.tipTree);

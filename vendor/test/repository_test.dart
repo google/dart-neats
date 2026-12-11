@@ -45,7 +45,7 @@ void main() {
       Git(Platform.environment, emptyFile: d.path('gitconfig')),
       d.path('repo'),
     );
-    await check(again.resolve('HEAD')).completes((it) => it.isNotNull());
+    await check(again.resolveCommit('HEAD')).completes((it) => it.isNotNull());
   });
 
   test('importTree() ignores file modes', () async {
@@ -77,7 +77,7 @@ void main() {
     await check(damaged.importTree(d.path('empty'))).throws<GitException>();
 
     head.writeAsStringSync(contents);
-    await check(scratch.resolve('refs/vendor/base'))
+    await check(scratch.resolveCommit('refs/vendor/base'))
         .completes((it) => it.equals(commit));
   });
 
@@ -166,14 +166,14 @@ void main() {
   test('an empty folder is the empty tree', () async {
     await d.dir('empty').create();
     final tree = await repository.importTree(d.path('empty'));
-    check(tree).equals('4b825dc642cb6eb9a060e54bf8d69288fbee4904');
+    check(tree.value).equals('4b825dc642cb6eb9a060e54bf8d69288fbee4904');
     await repository.exportTree(tree, d.path('out'));
     check(Directory(d.path('out')).listSync()).isEmpty();
   });
 
   group('trees with symbolic links', () {
     late Map<String, String> ids;
-    late String tree;
+    late TreeId tree;
 
     setUp(() async {
       await d.dir('in', [
@@ -192,16 +192,21 @@ void main() {
         workingDirectory: d.path('repo'),
         stdin: 'sub/b.txt',
       );
-      final sub = (await repository.resolve('$files:sub'))!;
+      final sub = (await git.run([
+        'rev-parse',
+        '$files:sub',
+      ], workingDirectory: d.path('repo'))).trim();
       ids['link.txt'] = link.trim();
-      tree = (await git.run(
-        ['mktree'],
-        workingDirectory: d.path('repo'),
-        stdin:
-            '100644 blob ${ids['a.txt']}\ta.txt\n'
-            '120000 blob ${ids['link.txt']}\tlink.txt\n'
-            '040000 tree $sub\tsub\n',
-      )).trim();
+      tree = TreeId(
+        (await git.run(
+          ['mktree'],
+          workingDirectory: d.path('repo'),
+          stdin:
+              '100644 blob ${ids['a.txt']}\ta.txt\n'
+              '120000 blob ${ids['link.txt']}\tlink.txt\n'
+              '040000 tree $sub\tsub\n',
+        )).trim(),
+      );
     });
 
     test('entries() lists a tree', () async {
@@ -217,7 +222,7 @@ void main() {
         for (final entry in (await repository.entries(tree, recursive: true))!)
           entry.path,
       ]).deepEquals(['a.txt', 'link.txt', 'sub/b.txt']);
-      await check(repository.entries('$tree:missing'))
+      await check(repository.entries(TreeId('1' * 40)))
           .completes((it) => it.isNull());
       await check(repository.readBlob(ids['link.txt']!))
           .completes((it) => it.equals('sub/b.txt'));
@@ -282,7 +287,7 @@ void main() {
     );
     check(child).not((it) => it.equals(base));
 
-    await check(repository.readCommit(base)).completes(
+    await check(repository.readCommit(base.value)).completes(
       (it) =>
           it.equals((commit: base, tree: tree, message: 'base\n\n{"a": 1}')),
     );
@@ -305,17 +310,33 @@ void main() {
       await repository.importTree(d.path('empty')),
       message: 'x',
     );
-    await check(repository.resolve('refs/vendor/upstream'))
+    await check(repository.resolveCommit('refs/vendor/upstream'))
         .completes((it) => it.isNull());
     await repository.updateRef('refs/vendor/upstream', commit);
-    await check(repository.resolve('refs/vendor/upstream'))
+    await check(repository.resolveCommit('refs/vendor/upstream'))
         .completes((it) => it.equals(commit));
     await repository.deleteRef('refs/vendor/upstream');
     await repository.deleteRef('refs/vendor/upstream');
-    await check(repository.resolve('refs/vendor/upstream'))
+    await check(repository.resolveCommit('refs/vendor/upstream'))
         .completes((it) => it.isNull());
-    await check(repository.resolve('--version')).completes((it) => it.isNull());
+    await check(repository.resolveCommit('--version'))
+        .completes((it) => it.isNull());
   });
+
+  test(
+    'resolveCommit() returns the commit of an id, of commits only',
+    () async {
+      await d.dir('empty').create();
+      final tree = await repository.importTree(d.path('empty'));
+      final commit = await repository.commit(tree, message: 'x');
+      await check(repository.resolveCommit(commit.value))
+          .completes((it) => it.equals(commit));
+      await check(repository.resolveCommit(tree.value))
+          .completes((it) => it.isNull());
+      await check(repository.resolveCommit('1' * 40))
+          .completes((it) => it.isNull());
+    },
+  );
 
   test('does not read the configuration of the user', () async {
     // A configuration that requires signed commits, has failing hooks and
@@ -352,17 +373,20 @@ void main() {
   });
 
   test('failures carry the output of git', () async {
-    await check(repository.treeOf('0000000000000000000000000000000000000000'))
-        .throws<GitException>(
-          (it) => it
-            ..has((e) => e.exitCode, 'exitCode').not((it) => it.equals(0))
-            ..has((e) => e.toString(), 'toString()').contains('rev-parse'),
-        );
+    await check(
+      repository.treeOf(
+        const CommitId('0000000000000000000000000000000000000000'),
+      ),
+    ).throws<GitException>(
+      (it) => it
+        ..has((e) => e.exitCode, 'exitCode').not((it) => it.equals(0))
+        ..has((e) => e.toString(), 'toString()').contains('rev-parse'),
+    );
   });
 
   group('patches', () {
-    late String base;
-    late String changed;
+    late TreeId base;
+    late TreeId changed;
 
     setUp(() async {
       await d.dir('base', [
@@ -507,7 +531,7 @@ void main() {
         parents: [first],
         message: 'my-patch',
       );
-      await check(repository.history(second)).completes(
+      await check(repository.history(second.value)).completes(
         (it) => it.deepEquals([
           (commit: first, tree: base, subject: '{"base": true}'),
           (commit: second, tree: changed, subject: 'my-patch'),
@@ -515,9 +539,21 @@ void main() {
       );
     });
 
+    test('parentTreeOf() returns the tree of the parent', () async {
+      final first = await repository.commit(base, message: 'base');
+      final second = await repository.commit(
+        changed,
+        parents: [first],
+        message: 'my-patch',
+      );
+      await check(repository.parentTreeOf(second))
+          .completes((it) => it.equals(base));
+      await check(repository.parentTreeOf(first)).throws<GitException>();
+    });
+
     group('cherryPick()', () {
-      late String baseCommit;
-      late String patchCommit;
+      late CommitId baseCommit;
+      late CommitId patchCommit;
 
       setUp(() async {
         baseCommit = await repository.commit(base, message: 'base');
@@ -528,7 +564,7 @@ void main() {
         );
       });
 
-      Future<String> commitOf(List<d.Descriptor> files) async {
+      Future<CommitId> commitOf(List<d.Descriptor> files) async {
         await d.dir('onto', files).create();
         return await repository.commit(
           await repository.importTree(d.path('onto')),

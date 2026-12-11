@@ -60,20 +60,20 @@ final class TestGitRepository {
   }
 
   /// Commits what is staged and returns the id of the commit.
-  Future<String> commitStaged({String message = 'commit'}) async {
+  Future<CommitId> commitStaged({String message = 'commit'}) async {
     await run(['commit', '--quiet', '--allow-empty', '--message', message]);
-    return await run(['rev-parse', 'HEAD']);
+    return CommitId(await run(['rev-parse', 'HEAD']));
   }
 
   /// Commits [files], added to the files of the previous commit, and returns
   /// the id of the commit.
-  Future<String> commit(
+  Future<CommitId> commit(
     List<d.Descriptor> files, {
     String message = 'commit',
   }) async {
     await d.dir(name, files).create();
     await run(['add', '--all']);
     await run(['commit', '--quiet', '--allow-empty', '--message', message]);
-    return await run(['rev-parse', 'HEAD']);
+    return CommitId(await run(['rev-parse', 'HEAD']));
   }
 }

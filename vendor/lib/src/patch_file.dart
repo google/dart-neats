@@ -72,16 +72,16 @@ final class PatchFile {
     );
   }
 
-  /// Applies this patch to [tree] in [repository] and returns the id of the
-  /// resulting tree, or `null` if the patch cannot be used:
+  /// Applies this patch to [tree] in [repository] and returns the resulting
+  /// tree, or `null` if the patch cannot be used:
   ///  * it does not apply exactly,
   ///  * it gives a text file with a CR before a line end, no tree that a
   ///    vendored folder is compared with has such a file.
   ///
   /// With [reverse] the patch is un-applied.
-  Future<String?> applyTo(
+  Future<TreeId?> applyTo(
     Repository repository,
-    String tree, {
+    TreeId tree, {
     bool reverse = false,
   }) async {
     final result = await repository.apply(tree, diff, reverse: reverse);

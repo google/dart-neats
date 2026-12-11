@@ -134,7 +134,7 @@ final class Project {
   ///
   /// Throws [VendorFailure] if the package cannot be fetched, differs from
   /// [pin], or needs a newer SDK than the root package allows.
-  Future<(String tree, LockedDependency locked)> buildBase(
+  Future<(TreeId tree, LockedDependency locked)> buildBase(
     Repository repository,
     String name,
     VendoredDependency dependency, {
@@ -157,9 +157,9 @@ final class Project {
   }
 
   /// Results of [buildBase], which is deterministic within one invocation.
-  final _bases = <String, Future<(String, LockedDependency)>>{};
+  final _bases = <String, Future<(TreeId, LockedDependency)>>{};
 
-  Future<(String, LockedDependency)> _buildBase(
+  Future<(TreeId, LockedDependency)> _buildBase(
     Repository repository,
     String name,
     VendoredDependency dependency, {
@@ -282,7 +282,7 @@ final class Project {
   ///
   /// Throws [VendorFailure] if a file can be neither text nor binary, see
   /// [readFile].
-  Future<String?> diskTree(Repository repository, String name) async {
+  Future<TreeId?> diskTree(Repository repository, String name) async {
     final folder = ctx.vendoredFolder(name);
     if (!Directory(folder).existsSync()) {
       return null;
@@ -296,7 +296,7 @@ final class Project {
   /// Text files are stored as [toLf] gives them. Every tree that a folder is
   /// compared with, or that a patch applies to, is stored by this function or
   /// derived from such trees with patch files, which are read with [toLf].
-  Future<String> _folderTree(
+  Future<TreeId> _folderTree(
     Repository repository,
     String folder,
     String name,
@@ -309,7 +309,7 @@ final class Project {
   ///
   /// A text file that is in the folder already keeps its line endings. The
   /// files are written to a temporary folder that is then renamed into place.
-  Future<void> place(Repository repository, String name, String tree) =>
+  Future<void> place(Repository repository, String name, TreeId tree) =>
       ctx.withTempFolder((folder) async {
         final target = ctx.vendoredFolder(name);
         final files = p.join(folder, 'new');

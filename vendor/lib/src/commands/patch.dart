@@ -227,7 +227,7 @@ Future<PatchResult> finishPatches(
   String name,
   StackOutcome outcome,
   LockedDependency locked, {
-  required String? disk,
+  required TreeId? disk,
 }) async {
   switch (outcome) {
     case StackConflict(:final stack, :final slug, :final files):
@@ -261,7 +261,7 @@ final class _VendoredPackage {
   final Stack stack;
 
   /// Tree of the files in the vendored folder.
-  final String disk;
+  final TreeId disk;
 
   _VendoredPackage._(
     this.project,

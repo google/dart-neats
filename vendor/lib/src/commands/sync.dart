@@ -18,6 +18,7 @@ import '../context.dart';
 import '../model/result.dart';
 import '../patch_file.dart';
 import '../project.dart';
+import '../repository.dart';
 import '../rewrite/root_rewrites.dart';
 import '../stack.dart';
 import '../util/exceptions.dart';
@@ -109,7 +110,7 @@ Future<(PackageChange, Conflict?)> _syncPackage(
   final repository = await project.repository(name);
 
   Stack? old;
-  String? disk;
+  TreeId? disk;
   if (locked == null) {
     if (exists(ctx.vendoredFolder(name))) {
       throw VendorFailure(
@@ -198,8 +199,8 @@ Future<PackageChange> _removePackage(
 Future<VendorFailure> uncapturedChanges(
   Project project,
   String name,
-  String applied,
-  String disk,
+  TreeId applied,
+  TreeId disk,
 ) async {
   final repository = await project.repository(name);
   final files = await repository.changes(applied, disk);

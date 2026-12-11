@@ -180,7 +180,7 @@ void main() {
         'has sha256 $served, but the repository lists ${pin.sha256}',
       ),
     );
-    await check(other.resolve('refs/vendor/upstream'))
+    await check(other.resolveCommit('refs/vendor/upstream'))
         .completes((it) => it.isNull());
   });
 
@@ -223,7 +223,7 @@ void main() {
 
   group('git', () {
     late TestGitRepository upstream;
-    late String commit;
+    late CommitId commit;
 
     setUp(() async {
       upstream = await TestGitRepository.create('upstream');
@@ -250,7 +250,7 @@ void main() {
       final fetched = await fetchGit();
       final source = fetched.source as LockedGitSource;
       check((source.url, source.ref, source.path, source.commit))
-          .equals((upstream.path, 'main', 'pkgs/foo', commit));
+          .equals((upstream.path, 'main', 'pkgs/foo', commit.value));
       check(fetched.pubspec.name).equals('foo');
       await check(repository.readFile(fetched.tree, 'lib/foo.dart'))
           .completes((it) => it.equals('// git\n'));
@@ -266,7 +266,7 @@ void main() {
 
       final pinned = await fetchGit(pin: fetched.source);
       check(pinned.tree).equals(fetched.tree);
-      check((pinned.source as LockedGitSource).commit).equals(commit);
+      check((pinned.source as LockedGitSource).commit).equals(commit.value);
 
       final unpinned = await fetchGit();
       check(unpinned.tree).not((it) => it.equals(fetched.tree));
