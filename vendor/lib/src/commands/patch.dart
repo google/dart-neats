@@ -72,12 +72,7 @@ Future<PatchResult> patchNew(
   }
 
   final project = package.project;
-  final stack = await project.pushPatch(
-    package.store,
-    package.stack,
-    slug,
-    package.disk,
-  );
+  final stack = package.stack.push(slug, package.disk);
   PatchFile(description: text, diff: '').write(ctx, name, slug);
   ConfigEditor.read(ctx)
     ..insertPatch(name, package.locked.patches.length, slug)
@@ -106,12 +101,7 @@ Future<PatchResult> patchFixup(VendorContext ctx, String name) async {
       '$thirdPartyFolder/$name has no changes to capture.',
     );
   }
-  final stack = await package.project.pushPatch(
-    package.store,
-    package.stack.parent,
-    last.slug,
-    package.disk,
-  );
+  final stack = package.stack.parent.push(last.slug, package.disk);
   await package.project.finishStack(
     package.store,
     name,
@@ -176,11 +166,7 @@ Future<PatchResult> patchPop(VendorContext ctx, String name) async {
   final package = await _VendoredPackage.open(ctx, name);
   final last = package.lastApplied;
   await package.requireClean();
-  // The commit allows merging the patch when it is applied again.
-  await package.store.temporaryRepository.updateRef(
-    poppedRef(last.slug),
-    last.commit,
-  );
+  await package.project.savePoppedPatch(package.store, last);
   final stack = package.stack.parent;
   await package.project.finishStack(
     package.store,

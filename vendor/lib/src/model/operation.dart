@@ -18,16 +18,16 @@ import 'dart:io' show File;
 import 'package:json_annotation/json_annotation.dart';
 
 import '../context.dart';
-import '../store/git_repository.dart' show CommitId;
 
 part 'operation.g.dart';
 
 /// A command that stopped on a conflict and is waiting for `vendor continue`
 /// or `vendor abort`.
 ///
-/// The state is kept in `.dart_tool/vendor/operation.json`. The vendored
-/// folder of [name] holds the files of the stack built so far, with conflict
-/// markers from applying the patch [conflict].
+/// The state is kept in `.dart_tool/vendor/operation.json`, and the stack
+/// built so far is saved in the store of [name]. The vendored folder of
+/// [name] holds the files of that stack, with conflict markers from applying
+/// the patch [conflict].
 @JsonSerializable()
 final class Operation {
   /// The command that stopped, `sync` or `push`.
@@ -39,10 +39,6 @@ final class Operation {
   /// The entry to write to `vendor.lock` when all patches have been applied,
   /// as JSON and without its patches.
   final Map<String, Object?> locked;
-
-  /// Commit that the stack being built ends in.
-  @_CommitIdConverter()
-  final CommitId tip;
 
   /// Names of the patches applied in the stack being built.
   final List<String> applied;
@@ -60,7 +56,6 @@ final class Operation {
     required this.command,
     required this.name,
     required this.locked,
-    required this.tip,
     required this.applied,
     required this.conflict,
     required this.files,
@@ -97,15 +92,4 @@ final class Operation {
       file.deleteSync();
     }
   }
-}
-
-/// Converts a [CommitId] to the string that JSON has for it.
-final class _CommitIdConverter extends JsonConverter<CommitId, String> {
-  const _CommitIdConverter();
-
-  @override
-  CommitId fromJson(String json) => CommitId(json);
-
-  @override
-  String toJson(CommitId object) => object.value;
 }

@@ -21,6 +21,7 @@ import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/store/tree_store.dart';
 
+import '../checks_ext.dart';
 import '../test_project.dart';
 
 void main() {
@@ -92,5 +93,87 @@ void main() {
     await check(store.unapply(to, diff)).completes((it) => it.equals(from));
     await check(store.apply(other, diff)).completes((it) => it.isNull());
     await check(store.unapply(other, diff)).completes((it) => it.isNull());
+  });
+
+  test('merge() applies a change on top of another tree', () async {
+    const lines = 'three\nfour\nfive\nsix\n';
+    final base = await tree('base', [d.file('a.txt', 'one\ntwo\n${lines}7\n')]);
+    final changed = await tree('changed', [
+      d.file('a.txt', 'one\nTWO\n${lines}7\n'),
+    ]);
+    Future<MergeResult> merge(TreeId onto) => store.merge(
+      base: base,
+      changed: changed,
+      onto: onto,
+      label: 'my-patch',
+    );
+
+    // A change in another place.
+    final apart = await tree('apart', [
+      d.file('a.txt', 'one\ntwo\n${lines}SEVEN\n'),
+      d.file('b.txt', 'new\n'),
+    ]);
+    final merged = await tree('merged', [
+      d.file('a.txt', 'one\nTWO\n${lines}SEVEN\n'),
+      d.file('b.txt', 'new\n'),
+    ]);
+    await check(merge(apart))
+        .completes((it) => it.isA<MergeSuccess>().tree.equals(merged));
+
+    // A change of the same line.
+    final same = await tree('same', [d.file('a.txt', 'one\n2\n${lines}7\n')]);
+    final conflict = await merge(same);
+    check(conflict).isA<MergeConflict>().files.deepEquals(['a.txt']);
+    await check(store.readFile(conflict.tree, 'a.txt')).completes(
+      (it) => it.isNotNull().has(utf8.decode, 'text')
+        ..startsWith('one\n<<<<<<< HEAD\n2\n=======\nTWO\n>>>>>>> ')
+        ..endsWith(' (my-patch)\n${lines}7\n'),
+    );
+
+    // The change was made to the tree it is applied on top of.
+    await check(merge(base))
+        .completes((it) => it.isA<MergeSuccess>().tree.equals(changed));
+
+    await check(
+      store.merge(base: base, changed: changed, onto: same, label: 'a\nb'),
+    ).throws<ArgumentError>();
+  });
+
+  test('saveStack() keeps labeled trees until they are deleted', () async {
+    final one = await tree('one', [d.file('a.txt', '1\n')]);
+    final two = await tree('two', [d.file('a.txt', '2\n')]);
+    const label = 'a "quoted" \\ label\nof two lines';
+    Future<List<(String, TreeId)>> load(String name) async => [
+      for (final labeled in await store.loadStack(name))
+        (labeled.label, labeled.tree),
+    ];
+
+    await check(load('popped/fix-1')).completes((it) => it.isEmpty());
+    await store.saveStack('popped/fix-1', [
+      LabeledTree(label, one),
+      LabeledTree('second', two),
+      LabeledTree('', one),
+    ]);
+    // A name that is the start of another one has its own stack.
+    await store.saveStack('popped', [LabeledTree('other', two)]);
+    await check(load('popped/fix-1')).completes(
+      (it) => it.deepEquals([(label, one), ('second', two), ('', one)]),
+    );
+
+    // Saving replaces the stack.
+    await store.saveStack('popped/fix-1', [LabeledTree('only', two)]);
+    await check(load('popped/fix-1'))
+        .completes((it) => it.deepEquals([('only', two)]));
+    await store.deleteStack('popped/fix-1');
+    await check(load('popped/fix-1')).completes((it) => it.isEmpty());
+    await check(load('popped'))
+        .completes((it) => it.deepEquals([('other', two)]));
+
+    for (final name in ['', 'Applied', 'a b', 'a/', '/a', 'a//b', 'a.b']) {
+      await check(
+        because: name,
+        store.saveStack(name, [LabeledTree('x', one)]),
+      ).throws<ArgumentError>();
+    }
   });
 }

@@ -16,7 +16,6 @@ import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/model/operation.dart';
-import 'package:vendor/src/store/git_repository.dart' show CommitId;
 
 import '../test_project.dart';
 
@@ -36,7 +35,6 @@ void main() {
         'package': 'foo',
         'hosted': {'version': '1.0.0'},
       },
-      tip: const CommitId('abc'),
       applied: ['a'],
       conflict: 'b',
       files: ['lib/foo.dart'],
@@ -54,7 +52,6 @@ void main() {
         'package': 'foo',
         'hosted': {'version': '1.0.0'},
       },
-      'tip': 'abc',
       'applied': ['a'],
       'conflict': 'b',
       'files': ['lib/foo.dart'],

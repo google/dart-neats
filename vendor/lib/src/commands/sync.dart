@@ -137,7 +137,7 @@ Future<(PackageChange, Conflict?)> _syncPackage(
   final outcome = await project.applyPatches(
     store,
     name,
-    await project.newStack(store, baseTree, pinned),
+    project.newStack(baseTree, pinned),
     dependency.patches,
     old: old,
   );

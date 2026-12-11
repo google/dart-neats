@@ -20,7 +20,9 @@ import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/model/result.dart';
 import 'package:vendor/src/patch_file.dart';
+import 'package:vendor/src/stack.dart' show appliedStackName;
 import 'package:vendor/src/store/git_repository.dart' show Git;
+import 'package:vendor/src/store/tree_store.dart';
 
 import '../checks_ext.dart';
 import '../test_project.dart';
@@ -165,6 +167,8 @@ vendored_dependencies:
     final written = project.read(path);
 
     // The same change, with the binary file compressed otherwise.
+    final store = await TreeStore.open(project.context, 'foo');
+    final [base, patched] = await store.loadStack(appliedStackName);
     final other =
         await Git(Platform.environment, emptyFile: d.path('gitconfig')).run([
           '-c',
@@ -173,8 +177,8 @@ vendored_dependencies:
           '--binary',
           '--full-index',
           '--no-renames',
-          'refs/vendor/applied~1',
-          'refs/vendor/applied',
+          base.tree.value,
+          patched.tree.value,
         ], workingDirectory: d.path('app/.dart_tool/vendor/cache/foo'));
     check(other).not((it) => it.equals(written));
     check(withoutBinaryContents(other)).equals(withoutBinaryContents(written));
@@ -661,6 +665,28 @@ vendored_dependencies:
         ).not((it) => it.equals(0));
         check(refused.err).contains('stopped on a conflict');
       }
+    });
+
+    test('continue needs what was built before the conflict', () async {
+      await patch(['push', 'foo'], exitCode: 1);
+      Directory(d.path('app/.dart_tool/vendor/cache'))
+          .deleteSync(recursive: true);
+      project.write(fooPath, fooLibrary(one: '12 + 1'));
+
+      await check(project.run(['continue'])).completes(
+        (it) => it
+          ..exitCode.equals(65)
+          ..err.contains(
+            'What the command "push" built for lib/src/third_party/foo '
+            'before the conflict is gone, run `dart run vendor abort`.',
+          ),
+      );
+      await check(project.run(['abort'])).completes(
+        (it) => it
+          ..exitCode.equals(65)
+          ..err.contains('run `dart run vendor sync --force`'),
+      );
+      await d.nothing('app/lib/src/third_party/foo').validate();
     });
 
     test('patch list shows the patches and where the stack is', () async {

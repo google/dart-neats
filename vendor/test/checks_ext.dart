@@ -14,6 +14,7 @@
 
 import 'package:checks/checks.dart';
 import 'package:vendor/src/model/result.dart';
+import 'package:vendor/src/store/tree_store.dart';
 import 'package:vendor/src/util/exceptions.dart';
 
 extension VendorFailureChecks on Subject<VendorFailure> {
@@ -41,4 +42,12 @@ extension SyncResultChecks on Subject<SyncResult> {
 
 extension ProblemChecks on Subject<Problem> {
   Subject<String> get message => has((p) => p.message, 'message');
+}
+
+extension MergeResultChecks on Subject<MergeResult> {
+  Subject<TreeId> get tree => has((m) => m.tree, 'tree');
+}
+
+extension MergeConflictChecks on Subject<MergeConflict> {
+  Subject<List<String>> get files => has((m) => m.files, 'files');
 }

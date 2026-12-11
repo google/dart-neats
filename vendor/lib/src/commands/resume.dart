@@ -64,18 +64,23 @@ Future<Result> continueOperation(VendorContext ctx) async {
   }
 
   final locked = LockedDependency.fromJson(operation.locked);
-  final applied = await store.temporaryRepository.resolveCommit(appliedRef);
+  final built = await store.loadStack(conflictStackName);
+  if (built.isEmpty) {
+    // The scratch repository was deleted since the command stopped.
+    throw VendorFailure(
+      ExitCode.data,
+      'What the command "${operation.command}" built for '
+      '$thirdPartyFolder/$name before the conflict is gone, run '
+      '`dart run vendor abort`.',
+    );
+  }
+  final applied = await store.loadStack(appliedStackName);
   final outcome = await project.applyPatches(
     store,
     name,
-    await project.pushPatch(
-      store,
-      await project.readStack(store, operation.tip),
-      operation.conflict,
-      disk,
-    ),
+    Stack.fromLabeledTrees(built).push(operation.conflict, disk),
     operation.remaining,
-    old: applied == null ? null : await project.readStack(store, applied),
+    old: applied.isEmpty ? null : Stack.fromLabeledTrees(applied),
   );
   // The operation is forgotten once its result is in place: a conflict in a
   // later patch replaces it, a failure leaves it to be continued again.
@@ -134,9 +139,9 @@ Future<AbortResult> abortOperation(VendorContext ctx) async {
   final operation = _requireOperation(ctx);
   final name = operation.name;
   final store = await project.store(name);
-  final applied = await store.temporaryRepository.resolveCommit(appliedRef);
+  final applied = await store.loadStack(appliedStackName);
   Operation.clear(ctx);
-  if (applied == null) {
+  if (applied.isEmpty) {
     // The scratch repository was deleted since the command stopped.
     Directory(ctx.vendoredFolder(name)).deleteSync(recursive: true);
     throw VendorFailure(
@@ -145,11 +150,7 @@ Future<AbortResult> abortOperation(VendorContext ctx) async {
       'gone, run `dart run vendor sync --force` to build them again.',
     );
   }
-  await project.place(
-    store,
-    name,
-    await store.temporaryRepository.treeOf(applied),
-  );
+  await project.place(store, name, Stack.fromLabeledTrees(applied).tipTree);
   return AbortResult(name);
 }
 
