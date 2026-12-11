@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'dart:convert' show ascii;
 import 'dart:io' show Directory, File, ZLibEncoder, gzip;
 import 'dart:typed_data' show BytesBuilder, Uint8List;
 
@@ -148,15 +149,15 @@ void main() {
           _folder('lib/src/'),
           _file('lib//src/./data.bin', binary),
           _folder('empty'),
-          // A later entry replaces the file.
-          _file('pubspec.yaml', 'name: foo\nversion: 1.0.0\n'.codeUnits),
+          // A folder that exists.
+          _folder('lib/'),
         ]),
       ),
     );
     check(archive.length).equals(10240);
     await unpack(archive, 'nested');
     await d.dir('nested', [
-      d.file('pubspec.yaml', 'name: foo\nversion: 1.0.0\n'),
+      d.file('pubspec.yaml', 'name: foo\n'),
       d.dir('lib/src', [d.file('data.bin', binary)]),
       d.dir('empty', []),
     ]).validate();
@@ -291,6 +292,71 @@ void main() {
         ),
         'the entry ./ $notAPath',
       ),
+      r'a name with \': (
+        gzip.encode(
+          await _tar([
+            _file(r'lib\a.txt', [1]),
+          ]),
+        ),
+        r'the entry lib\a.txt has a "\" or a ":" in its name.',
+      ),
+      r'a name with ..\': (
+        gzip.encode(
+          await _tar([
+            _file(r'lib/..\a.txt', [1]),
+          ]),
+        ),
+        r'the entry lib/..\a.txt has a "\" or a ":" in its name.',
+      ),
+      'a name with :': (
+        gzip.encode(
+          await _tar([
+            _file('lib/a:b', [1]),
+          ]),
+        ),
+        'the entry lib/a:b has a "\\" or a ":" in its name.',
+      ),
+      'a file in .git': (
+        gzip.encode(
+          await _tar([
+            _file('lib/.git/HEAD', [1]),
+          ]),
+        ),
+        'the entry lib/.git/HEAD has a .git segment.',
+      ),
+      'a folder .Git': (
+        gzip.encode(await _tar([_folder('lib/.Git/')])),
+        'the entry lib/.Git/ has a .git segment.',
+      ),
+      'two entries for a file': (
+        gzip.encode(
+          await _tar([
+            _file('a.txt', [1]),
+            _file('./a.txt', [2]),
+          ]),
+        ),
+        'the entry ./a.txt is the second one for its path.',
+      ),
+      // A sparse file: one byte after a hole of 2^40 - 1 bytes.
+      'files of more than 256 MiB': (
+        gzip.encode([
+          ..._blocks(
+            'pax',
+            'x',
+            ascii.encode(
+              [
+                _paxRecord('GNU.sparse.size', '${1 << 40}'),
+                _paxRecord('GNU.sparse.numblocks', '1'),
+                _paxRecord('GNU.sparse.map', '${(1 << 40) - 1},1'),
+                _paxRecord('GNU.sparse.name', 'large.bin'),
+              ].join(),
+            ),
+          ),
+          ..._blocks('large.bin', '0', [1]),
+          ...Uint8List(1024),
+        ]),
+        'the files have more than 256 MiB together.',
+      ),
       'a symbolic link': (
         gzip.encode(
           await _tar([
@@ -349,6 +415,35 @@ TarEntry _entry(String name, TypeFlag type, {String? linkName}) =>
       TarHeader(name: name, mode: 420, typeFlag: type, linkName: linkName),
       const [],
     );
+
+/// The blocks of a tar stream for an entry [name] of the type [type] with
+/// [contents]: its header, and the contents with zeros up to a full block.
+List<int> _blocks(String name, String type, List<int> contents) {
+  final header = Uint8List(512);
+  void field(int offset, String value) =>
+      header.setAll(offset, ascii.encode(value));
+
+  field(0, name);
+  field(100, '0000644\x00');
+  field(124, '${contents.length.toRadixString(8).padLeft(11, '0')}\x00');
+  field(148, '        ');
+  field(156, type);
+  field(257, 'ustar\x0000');
+  final checksum = header.fold(0, (sum, byte) => sum + byte);
+  field(148, '${checksum.toRadixString(8).padLeft(6, '0')}\x00 ');
+  return [...header, ...contents, ...Uint8List(-contents.length % 512)];
+}
+
+/// A record of a PAX header: its length, [key] and [value].
+String _paxRecord(String key, String value) {
+  final record = ' $key=$value\n';
+  // The length counts its own digits.
+  for (var length = record.length; ; length++) {
+    if ('$length$record'.length == length) {
+      return '$length$record';
+    }
+  }
+}
 
 /// The tar stream with [entries], which ends with the end-of-archive marker:
 /// two blocks of 512 zero bytes.

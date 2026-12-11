@@ -171,6 +171,10 @@ Future<Uint8List> downloadArchive(VendorContext ctx, Uri url) async {
 /// SHA-256 of [archive] as lowercase hexadecimal digits.
 String archiveSha256(Uint8List archive) => sha256.convert(archive).toString();
 
+/// The most bytes that the files of an archive can have together: 256 MiB,
+/// the limit of pub.dev.
+const _maxExtractedBytes = 256 * 1024 * 1024;
+
 /// Extracts the files of the [archive] of [package] [version] into
 /// [destination], an empty folder.
 ///
@@ -187,6 +191,12 @@ String archiveSha256(Uint8List archive) => sha256.convert(archive).toString();
 ///  * an entry is neither a file nor a folder,
 ///  * the name of an entry is absolute, has a `..` segment, or leads to a
 ///    path outside of [destination],
+///  * the name of an entry has a `\` or a `:`, which give another path on
+///    Windows,
+///  * the name of an entry has a `.git` segment in any case, `git` does not
+///    store what is in such a folder,
+///  * two entries are for the same file,
+///  * the files have more than 256 MiB together,
 ///  * a file or folder cannot be created.
 Future<void> unpackArchive({
   required String package,
@@ -201,6 +211,10 @@ Future<void> unpackArchive({
     ExitCode.data,
     'Unable to extract the archive of $package $version: $reason',
   );
+
+  // The paths of the files written, and the number of their bytes.
+  final files = <String>{};
+  var extractedBytes = 0;
 
   // Whether the reader was told that the decoded data has ended.
   var ended = false;
@@ -229,18 +243,32 @@ Future<void> unpackArchive({
         continue;
       }
       final path = p.joinAll([destination, ...segments]);
-      // On Windows a segment can have a drive or a `\`, which lead elsewhere.
       if (name.startsWith('/') ||
           segments.contains('..') ||
           !p.isWithin(destination, path)) {
         fail('the entry $name is not a path in the package.');
       }
+      if (name.contains(r'\') || name.contains(':')) {
+        fail('the entry $name has a "\\" or a ":" in its name.');
+      }
+      if (segments.any((segment) => segment.toLowerCase() == '.git')) {
+        fail('the entry $name has a .git segment.');
+      }
       switch (entry.type) {
         case TypeFlag.dir:
           Directory(path).createSync(recursive: true);
         case TypeFlag.reg || TypeFlag.regA:
+          if (!files.add(path)) {
+            fail('the entry $name is the second one for its path.');
+          }
           final contents = BytesBuilder();
-          await entry.contents.forEach(contents.add);
+          await for (final chunk in entry.contents) {
+            extractedBytes += chunk.length;
+            if (extractedBytes > _maxExtractedBytes) {
+              fail('the files have more than 256 MiB together.');
+            }
+            contents.add(chunk);
+          }
           File(path)
             ..parent.createSync(recursive: true)
             ..writeAsBytesSync(contents.takeBytes());
