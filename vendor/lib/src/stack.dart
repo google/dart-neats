@@ -234,7 +234,16 @@ extension ProjectStacks on Project {
       return null;
     }
     final stack = Stack.fromLabeledTrees(saved);
-    if (stack.baseLabel != _describeBase(locked, lock.rootPackage) ||
+    // After the root package is renamed, `vendor.lock` has the old name
+    // until `sync` is done with all packages. A package that it finished
+    // before it stopped on a conflict is built for the new name already.
+    // Taking that stack is safe: it is a claim about the folder, which is
+    // compared with the files on disk.
+    final builtFor = [
+      _describeBase(locked, lock.rootPackage),
+      _describeBase(locked, root.name),
+    ];
+    if (!builtFor.contains(stack.baseLabel) ||
         jsonEncode(stack.slugs) != jsonEncode(locked.patches)) {
       return null;
     }

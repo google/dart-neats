@@ -970,6 +970,53 @@ vendored_dependencies:
     check(project.read('vendor.lock')).contains('root_package: renamed');
   });
 
+  test('continue goes on after the root package is renamed', () async {
+    String library(String root, String one) =>
+        "import 'package:$root/src/a.dart';\n\nint one() => $one;\n";
+    for (final (version, one) in [('1.0.0', '1'), ('1.1.0', '2')]) {
+      await project.server.add(
+        package(
+          'qux',
+          version,
+          lib: [
+            d.file('qux.dart', library('qux', one)),
+            d.dir('src', [d.file('a.dart', 'void a() {}\n')]),
+          ],
+        ),
+      );
+    }
+    const path = 'lib/src/third_party/qux/lib/qux.dart';
+    await app(
+      vendorYaml: '''
+vendored_dependencies:
+  qux:
+    package: qux
+    hosted:
+      version: 1.0.0
+''',
+    ).create();
+    await sync();
+    project.write(path, library('myapp/src/third_party/qux/lib', '11'));
+    await project.runJson(['patch', 'new', 'qux', 'eleven']);
+
+    project.write(
+      'pubspec.yaml',
+      project.read('pubspec.yaml').replaceFirst('myapp', 'renamed'),
+    );
+    project.write(
+      'vendor.yaml',
+      project.read('vendor.yaml').replaceFirst('1.0.0', '1.1.0'),
+    );
+    await project.runJson(['sync'], exitCode: 1);
+    project.write(path, library('renamed/src/third_party/qux/lib', '22'));
+
+    await project.runJson(['continue']);
+    check(project.read(path))
+        .equals(library('renamed/src/third_party/qux/lib', '22'));
+    check(project.read('vendor.lock')).contains('root_package: renamed');
+    await check(project.verify()).completes((it) => it.isEmpty());
+  });
+
   test('uses the repository named in vendor.yaml', () async {
     await app(
       vendorYaml:
