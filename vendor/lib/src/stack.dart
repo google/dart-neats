@@ -327,7 +327,9 @@ extension ProjectStacks on Project {
   ///
   /// A patch that is part of [old], the stack applied so far, or that was
   /// un-applied with `patch pop`, is merged with three ways: what it changed
-  /// there is applied to the new stack. Other patches must apply exactly.
+  /// there is applied to the new stack. The patch file decides what it
+  /// changed there, [old] tells what the file was written against. Other
+  /// patches must apply exactly.
   ///
   /// Throws [VendorFailure] if a patch has no file, or cannot be merged and
   /// does not apply exactly.
@@ -341,7 +343,7 @@ extension ProjectStacks on Project {
     for (final (index, slug) in slugs.indexed) {
       final file = _requirePatch(name, slug);
       var source =
-          old?.patches.where((patch) => patch.slug == slug).firstOrNull ??
+          await _oldPatch(store, old, slug, file) ??
           await _poppedPatch(store, slug, file);
       var tree = source == null
           ? await file.applyTo(store, stack.tipTree)
@@ -383,6 +385,37 @@ extension ProjectStacks on Project {
       stack = stack.push(slug, tree);
     }
     return StackBuilt(stack);
+  }
+
+  /// Returns what [file], the file of the patch [slug], changes in [old]:
+  ///  * the patch [slug] of [old], if [file] is that patch,
+  ///  * what [file] gives for the tree that the patch [slug] of [old]
+  ///    applied to, if it applies to that tree exactly.
+  ///
+  /// Returns `null` if [old] is `null` or has no patch [slug], or [file] is
+  /// neither.
+  Future<StackPatch?> _oldPatch(
+    TreeStore store,
+    Stack? old,
+    String slug,
+    PatchFile file,
+  ) async {
+    final previous = old?.patches
+        .where((patch) => patch.slug == slug)
+        .firstOrNull;
+    if (previous == null) {
+      return null;
+    }
+    final diff = await store.diff(previous.parentTree, previous.tree);
+    if (await _isPatch(store, file, diff, previous)) {
+      return previous;
+    }
+    // The file was edited since the stack was applied.
+    final tree = await file.applyTo(store, previous.parentTree);
+    if (tree == null) {
+      return null;
+    }
+    return StackPatch(slug: slug, tree: tree, parentTree: previous.parentTree);
   }
 
   /// Saves [patch], which is being un-applied, in [store]: what it changed

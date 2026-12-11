@@ -876,6 +876,25 @@ $more''');
       await check(verifyProblems()).completes((it) => it.isEmpty());
     });
 
+    test('continue applies a remaining patch as its file is now', () async {
+      const extra = 'lib/src/third_party/patch/foo-add-extra.patch';
+      setVersion('1.2.0');
+      await project.runJson(['sync'], exitCode: 1);
+
+      // The file of the patch that is still to be applied is edited.
+      project.write(
+        extra,
+        project.read(extra).replaceFirst('+// extra\n', '+// edited\n'),
+      );
+      project.write(fooPath, fooLibrary(one: '0 + 11'));
+      await project.runJson(['continue']);
+
+      check(project.read('lib/src/third_party/foo/lib/extra.dart'))
+          .equals('// edited\n');
+      check(project.read(extra)).contains('+// edited\n');
+      await check(verifyProblems()).completes((it) => it.isEmpty());
+    });
+
     test('a conflict can be aborted', () async {
       final lock = project.read('vendor.lock');
       setVersion('1.2.0');
