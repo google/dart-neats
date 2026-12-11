@@ -1,10 +1,8 @@
 name: example
+description: A package that vendors and patches package:http_methods.
 publish_to: none
-dependencies:
-  petitparser: ^4.0.2
+environment:
+  sdk: ^3.9.0
 dev_dependencies:
-  lints: ^1.0.1
   vendor:
     path: ../
-environment:
-  sdk: ^2.12.0

@@ -1,0 +1,19 @@
+Ignores whitespace around the method in isHttpMethod().
+
+diff --git a/lib/http_methods.dart b/lib/http_methods.dart
+index 05b7dcc32096558a3678db5b6aa272fde8f09512..9c10c900cd95348e4847d39864906984811899f4 100644
+--- a/lib/http_methods.dart
++++ b/lib/http_methods.dart
+@@ -24,8 +24,10 @@ library http_methods;
+ 
+ /// True, if the [method] given is an IANA registered HTTP method.
+ ///
+-/// This method does a case-insensitive comparison.
+-bool isHttpMethod(String method) => httpMethods.contains(method.toUpperCase());
++/// This method does a case-insensitive comparison, and ignores whitespace
++/// around [method].
++bool isHttpMethod(String method) =>
++    httpMethods.contains(method.trim().toUpperCase());
+ 
+ /// True, if the [method] given is specified in HTTP 1.1, and thus, MUST be
+ /// supported by all HTTP servers.
