@@ -690,6 +690,22 @@ vendored_dependencies:
       await d.nothing('app/lib/src/third_party/foo').validate();
     });
 
+    test('abort without scratch repository and vendored folder', () async {
+      await patch(['push', 'foo'], exitCode: 1);
+      Directory(d.path('app/.dart_tool/vendor/cache'))
+          .deleteSync(recursive: true);
+      Directory(d.path('app/lib/src/third_party/foo'))
+          .deleteSync(recursive: true);
+
+      await check(project.run(['abort'])).completes(
+        (it) => it
+          ..exitCode.equals(65)
+          ..err.contains('run `dart run vendor sync --force`'),
+      );
+      await check(project.run(['status']))
+          .completes((it) => it.exitCode.equals(0));
+    });
+
     test('patch list shows the patches and where the stack is', () async {
       const first = 'lib/src/third_party/patch/foo-first.patch';
       project.write(

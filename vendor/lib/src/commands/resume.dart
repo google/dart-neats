@@ -143,7 +143,10 @@ Future<AbortResult> abortOperation(VendorContext ctx) async {
   Operation.clear(ctx);
   if (applied.isEmpty) {
     // The scratch repository was deleted since the command stopped.
-    Directory(ctx.vendoredFolder(name)).deleteSync(recursive: true);
+    final folder = Directory(ctx.vendoredFolder(name));
+    if (folder.existsSync()) {
+      folder.deleteSync(recursive: true);
+    }
     throw VendorFailure(
       ExitCode.data,
       'The files of $thirdPartyFolder/$name from before the conflict are '

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'dart:io' show Directory;
+import 'dart:io' show Directory, File;
 
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
@@ -162,5 +162,28 @@ vendored_dependencies:
         '  depends on meta, which is neither vendored nor a dependency',
       ),
     );
+  });
+
+  test('reads a vendored pubspec that is not UTF-8', () async {
+    await app(
+      vendorYaml: '''
+vendored_dependencies:
+  foo:
+    package: foo
+    hosted:
+      version: 1.0.0
+''',
+    ).create();
+    await check(project.run(['sync'])).completes((it) => it.exitCode.equals(0));
+    // "é" in ISO-8859-1, in a comment.
+    final file = File(
+      d.path('app/lib/src/third_party/foo/vendored-pubspec.yaml'),
+    );
+    file.writeAsBytesSync([...file.readAsBytesSync(), 0x23, 0xE9, 0x0A]);
+
+    final foo = (await status()).single;
+    check(foo.missingDependencies).deepEquals(['bar', 'path', 'meta']);
+    check(foo.editedFiles.map((f) => f.path))
+        .deepEquals(['vendored-pubspec.yaml']);
   });
 }

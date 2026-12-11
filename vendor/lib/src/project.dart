@@ -249,7 +249,9 @@ final class Project {
     }
     final Pubspec pubspec;
     try {
-      pubspec = parsePubspec(file.readAsStringSync());
+      pubspec = parsePubspec(
+        utf8.decode(file.readAsBytesSync(), allowMalformed: true),
+      );
     } on FormatException {
       return const [];
     }
