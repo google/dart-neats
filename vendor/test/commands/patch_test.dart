@@ -998,6 +998,35 @@ $more''');
           .contains('Patch add-extra of foo has no file');
     });
 
+    test('an applied patch can be dropped with its file', () async {
+      const extra = 'lib/src/third_party/patch/foo-add-extra.patch';
+      File(d.path('app/lib/src/third_party/patch/foo-change-one.patch'))
+          .deleteSync();
+      project.write(
+        'vendor.yaml',
+        project.read('vendor.yaml').replaceFirst('      - change-one\n', ''),
+      );
+
+      check((await sync()).packages.single).isA<PackageUpdated>();
+      check(project.read(fooPath)).equals(fooLibrary());
+      check(project.read('vendor.lock'))
+          .contains('patches:\n      - add-extra');
+      await check(verifyProblems()).completes((it) => it.isEmpty());
+
+      // Without the scratch repository the file is needed.
+      File(d.path('app/$extra')).deleteSync();
+      Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
+      await check(project.run(['sync'])).completes(
+        (it) => it
+          ..exitCode.equals(78)
+          ..err.contains(
+            'Patch add-extra of foo is applied according to vendor.lock and '
+            'has no file $extra. Restore the file, for example from version '
+            'control.',
+          ),
+      );
+    });
+
     test('a patch that does not apply is reported by verify', () async {
       project.write(
         'lib/src/third_party/patch/foo-change-one.patch',

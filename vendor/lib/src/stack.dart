@@ -164,9 +164,9 @@ extension ProjectStacks on Project {
   /// [name].
   ///
   /// The stack saved in [store] is used when it was saved for the entry in
-  /// `vendor.lock` and for the patch files as they are now. Otherwise it is
-  /// built again: the mechanical step runs for the entry in `vendor.lock` and
-  /// the patch files are applied exactly.
+  /// `vendor.lock` and no patch file is another patch than the one it has.
+  /// Otherwise it is built again: the mechanical step runs for the entry in
+  /// `vendor.lock` and the patch files are applied exactly.
   ///
   /// When the patch files do not apply to that, which happens when a newer
   /// SDK formats the package differently, and [force] is set, the stack is
@@ -197,7 +197,7 @@ extension ProjectStacks on Project {
       rootPackageName: lock.rootPackage,
     );
     for (final slug in locked.patches) {
-      final tree = await _requirePatch(
+      final tree = await _requireAppliedPatch(
         name,
         slug,
       ).applyTo(store, stack!.tipTree);
@@ -222,8 +222,8 @@ extension ProjectStacks on Project {
     return stack;
   }
 
-  /// Returns the stack saved in [store], if it is the one that [locked] and
-  /// the patch files describe.
+  /// Returns the stack saved in [store], if it is the one that [locked]
+  /// describes and no patch file is another patch than the one it has.
   Future<Stack?> _recordedStack(
     TreeStore store,
     String name,
@@ -240,13 +240,12 @@ extension ProjectStacks on Project {
     }
     for (final patch in stack.patches) {
       final file = PatchFile.read(ctx, name, patch.slug);
-      if (file == null ||
-          !await _isPatch(
-            store,
-            file,
-            await store.diff(patch.parentTree, patch.tree),
-            patch,
-          )) {
+      if (file == null) {
+        // No file says that the patch is another one.
+        continue;
+      }
+      final diff = await store.diff(patch.parentTree, patch.tree);
+      if (!await _isPatch(store, file, diff, patch)) {
         return null;
       }
     }
@@ -288,7 +287,7 @@ extension ProjectStacks on Project {
     }
     final trees = [disk];
     for (final slug in locked.patches.reversed) {
-      final tree = await _requirePatch(
+      final tree = await _requireAppliedPatch(
         name,
         slug,
       ).unapplyFrom(store, trees.first);
@@ -513,6 +512,17 @@ extension ProjectStacks on Project {
       (throw VendorFailure(
         ExitCode.config,
         'Patch $slug of $name has no file ${patchPath(name, slug)}.',
+      ));
+
+  /// Reads the file of the patch [slug], which is needed to build the stack
+  /// that `vendor.lock` says is applied to the folder of [name].
+  PatchFile _requireAppliedPatch(String name, String slug) =>
+      PatchFile.read(ctx, name, slug) ??
+      (throw VendorFailure(
+        ExitCode.config,
+        'Patch $slug of $name is applied according to vendor.lock and has no '
+        'file ${patchPath(name, slug)}. Restore the file, for example from '
+        'version control.',
       ));
 
   /// Identifies what the base of a stack was built for.
