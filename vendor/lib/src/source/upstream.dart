@@ -25,27 +25,12 @@ import '../root_package.dart';
 import '../util/exceptions.dart';
 import 'git.dart';
 import 'hosted.dart';
+import 'model.dart';
 
 /// Ref of the commit holding the upstream files in a scratch repository.
 ///
 /// The ref keeps the commit from being collected.
 const _upstreamRef = 'refs/vendor/upstream';
-
-/// The pristine files of a package, stored in a scratch repository.
-final class Upstream({
-  /// Id of the tree holding the files of the package.
-  required final String tree,
-
-  /// The source the files came from, pinned.
-  required final LockedSource source,
-
-  /// The `pubspec.yaml` of the package.
-  required final Pubspec pubspec,
-
-  /// What the entries of [tree] that are not files are, by path: symbolic
-  /// links and submodules. These cannot be vendored.
-  required final Map<String, String> links,
-});
 
 /// Stores the files of [package] from [source] in [repository].
 ///
@@ -64,7 +49,7 @@ Future<Upstream> fetchUpstream(
   required Source source,
   LockedSource? pin,
 }) async {
-  final (tree, locked, links) = switch (source) {
+  final (tree, locked, unsupportedEntries) = switch (source) {
     HostedSource() => await _fetchHosted(
       ctx,
       repository,
@@ -80,11 +65,13 @@ Future<Upstream> fetchUpstream(
       pin is LockedGitSource ? pin : null,
     ),
   };
-  if (links['pubspec.yaml'] case final kind?) {
-    throw VendorFailure(
-      ExitCode.data,
-      'The pubspec.yaml of package $package is a $kind.',
-    );
+  for (final entry in unsupportedEntries) {
+    if (entry.path == 'pubspec.yaml') {
+      throw VendorFailure(
+        ExitCode.data,
+        'The pubspec.yaml of package $package is a ${entry.reason}.',
+      );
+    }
   }
   final pubspec = await repository.readFile(tree, 'pubspec.yaml');
   if (pubspec == null) {
@@ -105,10 +92,15 @@ Future<Upstream> fetchUpstream(
       'Expected package $package and found package ${parsed.name}.',
     );
   }
-  return Upstream(tree: tree, source: locked, pubspec: parsed, links: links);
+  return Upstream(
+    tree: tree,
+    source: locked,
+    pubspec: parsed,
+    unsupportedEntries: unsupportedEntries,
+  );
 }
 
-Future<(String, LockedSource, Map<String, String>)> _fetchGit(
+Future<(String, LockedSource, List<UnsupportedEntry>)> _fetchGit(
   VendorContext ctx,
   Repository repository,
   String package,
@@ -129,7 +121,7 @@ Future<(String, LockedSource, Map<String, String>)> _fetchGit(
       'There is no folder ${source.path} in ${source.url} at $commit.',
     );
   }
-  final (tree, links) = read;
+  final (tree, unsupportedEntries) = read;
   return (
     tree,
     pin ??
@@ -139,11 +131,11 @@ Future<(String, LockedSource, Map<String, String>)> _fetchGit(
           path: source.path,
           commit: commit,
         ),
-    links,
+    unsupportedEntries,
   );
 }
 
-Future<(String, LockedSource, Map<String, String>)> _fetchHosted(
+Future<(String, LockedSource, List<UnsupportedEntry>)> _fetchHosted(
   VendorContext ctx,
   Repository repository,
   String package,
@@ -160,11 +152,14 @@ Future<(String, LockedSource, Map<String, String>)> _fetchHosted(
   return (
     tree,
     locked,
-    {
+    [
       for (final entry in (await repository.entries(tree, recursive: true))!)
         if (!entry.isFile)
-          entry.path: entry.isLink ? 'symbolic link' : 'submodule',
-    },
+          UnsupportedEntry(
+            entry.path,
+            entry.isLink ? 'symbolic link' : 'submodule',
+          ),
+    ],
   );
 }
 

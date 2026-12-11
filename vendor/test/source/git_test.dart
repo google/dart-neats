@@ -179,11 +179,11 @@ void main() {
     }
 
     /// Reads the package and returns the contents of its files by path, and
-    /// what is left of its links.
+    /// the reasons of its unsupported entries by path.
     Future<(Map<String, String>, Map<String, String>)> read({
       String path = 'pkgs/foo',
     }) async {
-      final (tree, links) = (await readPackage(
+      final (tree, unsupported) = (await readPackage(
         repository,
         commit: commit,
         path: path,
@@ -196,7 +196,7 @@ void main() {
           ))!)
             if (entry.isFile) entry.path: await repository.readBlob(entry.id),
         },
-        links,
+        {for (final entry in unsupported) entry.path: entry.reason},
       );
     }
 

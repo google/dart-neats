@@ -40,7 +40,6 @@ void main() {
     Map<String, String> importRewrites = const {},
     String rootLanguageVersion = '3.5',
     String name = 'foo',
-    Map<String, String> links = const {},
   }) => buildVendoredPackage(
     project.context,
     upstreamFolder: d.path('upstream'),
@@ -56,7 +55,6 @@ void main() {
     upstreamPubspec: Pubspec.parse(
       File(d.path('upstream/pubspec.yaml')).readAsStringSync(),
     ),
-    links: links,
     rootPackageName: 'myapp',
     rootLanguageVersion: rootLanguageVersion,
   );
@@ -101,33 +99,6 @@ void main() {
         d.file('src/a.dart', 'void a() {}\n'),
       ]),
     ]).validate();
-  });
-
-  test('refuses included symbolic links and submodules', () async {
-    await d.dir('upstream', [
-      d.file('pubspec.yaml', pubspec),
-      d.file('LICENSE', '../../LICENSE'),
-      d.dir('lib', [d.file('foo.dart', '// foo\n')]),
-      d.dir('tool', [d.file('run.sh', 'build.sh')]),
-    ]).create();
-
-    // Those that are not included do not matter.
-    await build(links: {'tool/run.sh': 'symbolic link'});
-    await check(
-      build(
-        links: {
-          'LICENSE': 'symbolic link to a folder',
-          'lib/submodule': 'submodule',
-          'tool/run.sh': 'symbolic link',
-        },
-      ),
-    ).throws<VendorFailure>(
-      (it) => it.message
-        ..contains('entries that are not files')
-        ..contains('  LICENSE (symbolic link to a folder)\n')
-        ..contains('  lib/submodule (submodule)\n')
-        ..not((it) => it.contains('tool/run.sh')),
-    );
   });
 
   test('include selects files with globs', () async {

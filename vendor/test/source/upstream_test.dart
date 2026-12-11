@@ -21,6 +21,7 @@ import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/model/config.dart';
 import 'package:vendor/src/model/lock.dart';
 import 'package:vendor/src/repository.dart';
+import 'package:vendor/src/source/model.dart';
 import 'package:vendor/src/source/upstream.dart';
 import 'package:vendor/src/util/exceptions.dart';
 

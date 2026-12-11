@@ -43,12 +43,9 @@ import 'rewrite.dart';
 ///     [rootLanguageVersion].
 ///
 /// The folder [outputFolder] is created, [name] is the name of the vendored
-/// folder it will become in the package [rootPackageName]. The paths in
-/// [links] are the symbolic links and submodules of the package, each with
-/// what it is. [upstreamFolder] does not have what they lead to.
+/// folder it will become in the package [rootPackageName].
 ///
 /// Throws [VendorFailure] if:
-///  * a path in [links] matches [VendoredDependency.include],
 ///  * a file can be neither text nor binary, see [readFile],
 ///  * `language_version` is `upstream` and [upstreamPubspec] has no SDK
 ///    constraint,
@@ -60,7 +57,6 @@ Future<void> buildVendoredPackage(
   required String name,
   required VendoredDependency dependency,
   required Pubspec upstreamPubspec,
-  required Map<String, String> links,
   required String rootPackageName,
   required String rootLanguageVersion,
 }) async {
@@ -68,19 +64,6 @@ Future<void> buildVendoredPackage(
     for (final pattern in dependency.include)
       Glob(pattern, context: p.posix, caseSensitive: true),
   ];
-  final includedLinks = [
-    for (final MapEntry(key: path, value: kind) in links.entries)
-      if (include.any((glob) => glob.matches(path))) '  $path ($kind)\n',
-  ];
-  if (includedLinks.isNotEmpty) {
-    throw VendorFailure(
-      ExitCode.data,
-      'Package ${dependency.package} has entries that are not files, which '
-      'cannot be vendored:\n'
-      '${includedLinks.join()}'
-      'Leave them out with `include` in vendor.yaml.',
-    );
-  }
   final rewrite = prefixRewrite({
     'package:${dependency.package}/': vendoredPrefix(rootPackageName, name),
     for (final MapEntry(key: from, value: to)

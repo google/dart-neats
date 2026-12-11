@@ -16,6 +16,7 @@ import 'dart:convert' show jsonEncode, utf8;
 import 'dart:io' show Directory, File, IOException, Platform;
 
 import 'package:checked_yaml/checked_yaml.dart' show ParsedYamlException;
+import 'package:glob/glob.dart' show Glob;
 import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart' show Version;
 import 'package:pubspec_parse/pubspec_parse.dart' show Pubspec;
@@ -27,6 +28,7 @@ import 'model/operation.dart';
 import 'repository.dart';
 import 'rewrite/mechanical.dart';
 import 'root_package.dart';
+import 'source/model.dart';
 import 'source/upstream.dart';
 import 'util/exceptions.dart';
 import 'util/line_endings.dart';
@@ -172,6 +174,7 @@ final class Project {
       pin: pin,
     );
     root.checkSdk(name, dependency, upstream.pubspec);
+    _checkIncluded(dependency, upstream.unsupportedEntries);
 
     // The mechanical step gives the same tree for the same input, as long as
     // the SDK and with it `dart format` are the same.
@@ -202,7 +205,6 @@ final class Project {
         name: name,
         dependency: dependency,
         upstreamPubspec: upstream.pubspec,
-        links: upstream.links,
         rootPackageName: rootPackageName,
         rootLanguageVersion: root.languageVersion,
       );
@@ -319,4 +321,31 @@ final class Project {
         }
         Directory(files).renameSync(target);
       });
+}
+
+/// Checks that [dependency] includes none of [unsupportedEntries].
+///
+/// Throws [VendorFailure] if it does.
+void _checkIncluded(
+  VendoredDependency dependency,
+  List<UnsupportedEntry> unsupportedEntries,
+) {
+  final include = [
+    for (final pattern in dependency.include)
+      Glob(pattern, context: p.posix, caseSensitive: true),
+  ];
+  final included = [
+    for (final entry in unsupportedEntries)
+      if (include.any((glob) => glob.matches(entry.path)))
+        '  ${entry.path} (${entry.reason})\n',
+  ];
+  if (included.isNotEmpty) {
+    throw VendorFailure(
+      ExitCode.data,
+      'Package ${dependency.package} has entries that are not files, which '
+      'cannot be vendored:\n'
+      '${included.join()}'
+      'Leave them out with `include` in vendor.yaml.',
+    );
+  }
 }

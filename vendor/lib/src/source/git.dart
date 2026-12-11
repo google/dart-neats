@@ -20,6 +20,7 @@ import '../context.dart';
 import '../model/config.dart';
 import '../repository.dart';
 import '../util/exceptions.dart';
+import 'model.dart';
 
 final _commitId = RegExp(r'^[0-9a-f]{7,40}$');
 
@@ -30,8 +31,8 @@ final _commitId = RegExp(r'^[0-9a-f]{7,40}$');
 /// The file may be outside of [path]. Links are followed the way a file system
 /// holding the files of [commit] would follow them.
 ///
-/// Returns the tree of the package, and what the entries left in it that are
-/// not files are, by path:
+/// Returns the tree of the package, and the entries left in it that are not
+/// files:
 ///  * a link to a folder,
 ///  * a link to a path outside the repository,
 ///  * a link to a path that is not in [commit],
@@ -42,7 +43,7 @@ final _commitId = RegExp(r'^[0-9a-f]{7,40}$');
 ///
 /// Returns `null` if [commit] has no folder [path], which is normalized the
 /// way `dart pub` normalizes the `path` of a git dependency.
-Future<(String, Map<String, String>)?> readPackage(
+Future<(String, List<UnsupportedEntry>)?> readPackage(
   Repository repository, {
   required String commit,
   required String path,
@@ -62,7 +63,7 @@ Future<(String, Map<String, String>)?> readPackage(
   }
 
   final files = <String, String>{};
-  final links = <String, String>{};
+  final unsupported = <UnsupportedEntry>[];
   for (final entry in (await repository.entries(
     folders.last,
     recursive: true,
@@ -71,38 +72,43 @@ Future<(String, Map<String, String>)?> readPackage(
       continue;
     }
     if (!entry.isLink) {
-      links[entry.path] = 'submodule';
+      unsupported.add(UnsupportedEntry(entry.path, 'submodule'));
       continue;
     }
     // A path that is not UTF-8 was decoded with replacement characters, and
     // is not the path of the link.
     if (entry.path.contains(_replacement)) {
-      links[entry.path] =
-          'symbolic link with a path that is not UTF-8 or has U+FFFD';
+      unsupported.add(
+        UnsupportedEntry(
+          entry.path,
+          'symbolic link with a path that is not UTF-8 or has U+FFFD',
+        ),
+      );
       continue;
     }
+    final String reason;
     switch (await trees.follow(folders, entry.path)) {
       case _File(:final id):
         files[entry.path] = id;
+        continue;
       case _Folder():
-        links[entry.path] = 'symbolic link to a folder';
+        reason = 'symbolic link to a folder';
       case _Outside():
-        links[entry.path] = 'symbolic link to a path outside the repository';
+        reason = 'symbolic link to a path outside the repository';
       case _Missing():
-        links[entry.path] =
-            'symbolic link to a path that is not in the repository';
+        reason = 'symbolic link to a path that is not in the repository';
       case _TooManyLinks():
-        links[entry.path] = 'symbolic link through more than $_maxLinks links';
+        reason = 'symbolic link through more than $_maxLinks links';
       case _Unreadable():
-        links[entry.path] =
-            'symbolic link to a path that is not UTF-8 or has U+FFFD';
+        reason = 'symbolic link to a path that is not UTF-8 or has U+FFFD';
     }
+    unsupported.add(UnsupportedEntry(entry.path, reason));
   }
   return (
     files.isEmpty
         ? folders.last
         : await repository.withFiles(folders.last, files),
-    links,
+    unsupported,
   );
 }
 
