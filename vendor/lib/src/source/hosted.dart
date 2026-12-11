@@ -12,21 +12,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'dart:async' show TimeoutException;
-import 'dart:convert' show jsonDecode, jsonEncode;
-import 'dart:io'
-    show ContentType, Directory, HttpServer, IOException, InternetAddress;
-import 'dart:typed_data' show Uint8List;
+import 'dart:async' show StreamTransformer, TimeoutException;
+import 'dart:convert' show jsonDecode;
+import 'dart:io' show Directory, File, FileSystemException, IOException, gzip;
+import 'dart:typed_data' show BytesBuilder, Uint8List;
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart' show Version;
 import 'package:retry/retry.dart' show retry;
+import 'package:tar/tar.dart' show TarReader, TypeFlag;
 
 import '../context.dart';
 import '../util/exceptions.dart';
-import '../util/process.dart';
 import '../version.dart';
 
 const _userAgent =
@@ -175,97 +174,99 @@ String archiveSha256(Uint8List archive) => sha256.convert(archive).toString();
 /// Extracts the files of the [archive] of [package] [version] into
 /// [destination], an empty folder.
 ///
-/// The archive is extracted by `dart pub unpack`. It gets these bytes, and
-/// their hash to check them against, from a package repository that is served
-/// on the loopback interface while it runs.
+/// The archive is a tar stream compressed with gzip, with the files of the
+/// package at its root. It must end with the end-of-archive marker of the tar
+/// stream, and what follows the marker is not read. File modes and times are
+/// ignored.
 ///
-/// Throws if [destination] is not an empty folder. Throws [VendorFailure] if
-/// `dart pub unpack` fails.
-Future<void> unpackArchive(
-  VendorContext ctx, {
+/// Throws if [destination] is not an empty folder.
+///
+/// Throws [VendorFailure], with some of the files left in [destination], if:
+///  * the gzip or tar data is malformed,
+///  * the archive ends without the end-of-archive marker,
+///  * an entry is neither a file nor a folder,
+///  * the name of an entry is absolute, has a `..` segment, or leads to a
+///    path outside of [destination],
+///  * a file or folder cannot be created.
+Future<void> unpackArchive({
   required String package,
   required Version version,
   required Uint8List archive,
   required String destination,
-}) => ctx.withTempFolder((folder) async {
+}) async {
   if (Directory(destination).listSync().isNotEmpty) {
     throw ArgumentError.value(destination, 'destination', 'Must be empty');
   }
-  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-  final hostedUrl = 'http://${server.address.address}:${server.port}';
-  final listed = {
-    'version': version.toString(),
-    'pubspec': {'name': package, 'version': version.toString()},
-    'archive_url': '$hostedUrl/archive.tar.gz',
-    'archive_sha256': archiveSha256(archive),
-  };
-  server.listen((request) async {
-    final response = request.response;
-    switch (request.uri.path) {
-      case '/archive.tar.gz':
-        response.headers.contentType = ContentType.binary;
-        response.add(archive);
-      case final path when path == '/api/packages/$package':
-        response.headers.contentType = ContentType(
-          'application',
-          'vnd.pub.v2+json',
-        );
-        response.write(
-          jsonEncode({
-            'name': package,
-            'latest': listed,
-            'versions': [listed],
-          }),
-        );
-      default:
-        response.statusCode = 404;
-    }
-    await response.close();
-  });
+  Never fail(String reason) => throw VendorFailure(
+    ExitCode.data,
+    'Unable to extract the archive of $package $version: $reason',
+  );
+
+  // Whether the reader was told that the decoded data has ended.
+  var ended = false;
+  final reader = TarReader(
+    Stream<List<int>>.value(archive)
+        .transform(gzip.decoder)
+        .transform(
+          StreamTransformer.fromHandlers(
+            handleDone: (sink) {
+              ended = true;
+              sink.close();
+            },
+          ),
+        ),
+  );
   try {
-    // A proxy cannot reach the loopback interface of this machine.
-    final noProxy = [
-      ?(ctx.environment['no_proxy'] ?? ctx.environment['NO_PROXY']),
-      server.address.address,
-    ].join(',');
-    final descriptor = jsonEncode({
-      'hosted': hostedUrl,
-      'version': version.toString(),
-    });
-    final result = await runProcess(
-      ctx.dartExecutable,
-      [
-        'pub',
-        'unpack',
-        '$package:$descriptor',
-        '--no-resolve',
-        '--output',
-        folder,
-      ],
-      workingDirectory: folder,
-      environment: {
-        ...ctx.environment,
-        'no_proxy': noProxy,
-        'NO_PROXY': noProxy,
-        // Nothing about the repository on the loopback interface is kept in
-        // the cache of the user.
-        'PUB_CACHE': p.join(folder, 'pub-cache'),
-      },
-    );
-    if (result.exitCode != 0) {
-      throw VendorFailure(
-        ExitCode.data,
-        'Unable to extract the archive of $package $version:\n'
-        '${result.stderr.trim()}',
-      );
+    while (await reader.moveNext()) {
+      final entry = reader.current;
+      final name = entry.name;
+      final segments = [
+        for (final segment in name.split('/'))
+          if (segment.isNotEmpty && segment != '.') segment,
+      ];
+      if (segments.isEmpty && entry.type == TypeFlag.dir) {
+        // The root of the package.
+        continue;
+      }
+      final path = p.joinAll([destination, ...segments]);
+      // On Windows a segment can have a drive or a `\`, which lead elsewhere.
+      if (name.startsWith('/') ||
+          segments.contains('..') ||
+          !p.isWithin(destination, path)) {
+        fail('the entry $name is not a path in the package.');
+      }
+      switch (entry.type) {
+        case TypeFlag.dir:
+          Directory(path).createSync(recursive: true);
+        case TypeFlag.reg || TypeFlag.regA:
+          final contents = BytesBuilder();
+          await entry.contents.forEach(contents.add);
+          File(path)
+            ..parent.createSync(recursive: true)
+            ..writeAsBytesSync(contents.takeBytes());
+        case TypeFlag.symlink:
+          fail('the entry $name is a symbolic link.');
+        case TypeFlag.link:
+          fail('the entry $name is a hard link.');
+        default:
+          fail(
+            'the entry $name is neither a file nor a folder '
+            '(${entry.type.name}).',
+          );
+      }
     }
+  } on FormatException catch (e) {
+    fail('${e.message}.');
+  } on FileSystemException catch (e) {
+    fail('$e.');
   } finally {
-    await server.close(force: true);
+    await reader.cancel();
   }
-  // Each entry is moved: a folder cannot be renamed to one that exists on
-  // all platforms.
-  final unpacked = Directory(p.join(folder, '$package-$version'));
-  for (final entity in unpacked.listSync(followLinks: false)) {
-    entity.renameSync(p.join(destination, p.basename(entity.path)));
+  // The reader stops at the end-of-archive marker, or when the data ends
+  // between two entries. It learns that the data has ended from the done
+  // event alone, which sets [ended] on its way to the reader. So when
+  // [ended] is not set, the reader stopped at the marker.
+  if (ended) {
+    fail('the archive ends without an end-of-archive marker.');
   }
-});
+}

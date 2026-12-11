@@ -167,7 +167,6 @@ Future<(TreeId, LockedSource)> _fetchArchive(
   }
 
   Future<void> unpack(Uint8List archive, String folder) => unpackArchive(
-    ctx,
     package: package,
     version: version,
     archive: archive,
