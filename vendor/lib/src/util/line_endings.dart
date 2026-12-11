@@ -175,12 +175,25 @@ LineEnding lineEndingOf(File file) => file.existsSync()
 
 /// Writes [text], which is as [toLf] gives it, to [file] with [lineEnding].
 ///
-/// The file is not written when it holds the same bytes already.
+/// The file is not written when it holds [text] already, whatever its line
+/// endings are: when [toLf] gives [text] for it.
 void writeTextFile(
   File file,
   List<int> text, {
   LineEnding lineEnding = LineEnding.lineFeed,
 }) {
+  if (file.existsSync() &&
+      const ListEquality<int>().equals(toLf(file.readAsBytesSync()), text)) {
+    return;
+  }
+  file
+    ..parent.createSync(recursive: true)
+    ..writeAsBytesSync(_withLineEnding(text, lineEnding));
+}
+
+/// Returns [text], which is as [toLf] gives it, with [lineEnding] at the end
+/// of its lines.
+Uint8List _withLineEnding(List<int> text, LineEnding lineEnding) {
   final bytes = BytesBuilder(copy: false);
   for (final byte in text) {
     if (byte == _lf && lineEnding == LineEnding.carriageReturnLineFeed) {
@@ -188,19 +201,15 @@ void writeTextFile(
     }
     bytes.addByte(byte);
   }
-  final contents = bytes.takeBytes();
-  if (file.existsSync() &&
-      const ListEquality<int>().equals(file.readAsBytesSync(), contents)) {
-    return;
-  }
-  file
-    ..parent.createSync(recursive: true)
-    ..writeAsBytesSync(contents);
+  return bytes.takeBytes();
 }
 
 /// Gives the text files in [folder], which are as [toLf] gives them, the
-/// line endings of the files at the same paths in [existing], see
-/// [detectLineEnding].
+/// line endings of the files at the same paths in [existing].
+///
+/// A file that differs from the existing one in line endings only gets the
+/// bytes of the existing file. Other files get the line ending that most
+/// lines of the existing file have, see [detectLineEnding].
 void keepLineEndings(String folder, String existing) {
   final entities = Directory(folder)
       .listSync(recursive: true, followLinks: false);
@@ -216,6 +225,12 @@ void keepLineEndings(String folder, String existing) {
     if (isBinary(bytes) || isBinary(oldBytes)) {
       continue;
     }
-    writeTextFile(entity, bytes, lineEnding: detectLineEnding(oldBytes));
+    const sameBytes = ListEquality<int>();
+    final kept = sameBytes.equals(toLf(oldBytes), bytes)
+        ? oldBytes
+        : _withLineEnding(bytes, detectLineEnding(oldBytes));
+    if (!sameBytes.equals(kept, bytes)) {
+      entity.writeAsBytesSync(kept);
+    }
   }
 }

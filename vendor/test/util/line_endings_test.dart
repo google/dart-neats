@@ -175,14 +175,17 @@ void main() {
     check(file.readAsStringSync()).equals('a\r\ncafé\r\n');
     check(lineEndingOf(file)).equals(LineEnding.carriageReturnLineFeed);
 
-    // A file that holds the bytes already is not written.
-    final modified = file.lastModifiedSync();
+    // A file that holds the text already is not written, whatever its line
+    // endings are.
+    file.writeAsStringSync('a\r\ncafé\n\r');
     writeTextFile(
       file,
       utf8.encode('a\ncafé\n'),
       lineEnding: LineEnding.carriageReturnLineFeed,
     );
-    check(file.lastModifiedSync()).equals(modified);
+    check(file.readAsStringSync()).equals('a\r\ncafé\n\r');
+    writeTextFile(file, utf8.encode('a\ncafé\n'));
+    check(file.readAsStringSync()).equals('a\r\ncafé\n\r');
   });
 
   test(
@@ -190,6 +193,7 @@ void main() {
     () async {
       await d.dir('old', [
         d.file('mixed.txt', 'a\r\nb\n'),
+        d.file('stray.txt', 'a\r\r\nb\r'),
         d.file('same.txt', 'a\r\nb\r\n'),
         d.file('changed.txt', 'a\r\nb\r\n'),
         d.file('lf.txt', 'a\nb\n'),
@@ -200,6 +204,7 @@ void main() {
       ]).create();
       await d.dir('new', [
         d.file('mixed.txt', 'a\nb\n'),
+        d.file('stray.txt', 'a\nb'),
         d.file('same.txt', 'a\nb\n'),
         d.file('changed.txt', 'a\nc\n'),
         d.file('lf.txt', 'a\nc\n'),
@@ -212,7 +217,9 @@ void main() {
 
       keepLineEndings(d.path('new'), d.path('old'));
       await d.dir('new', [
-        d.file('mixed.txt', 'a\nb\n'),
+        // Files with the same text keep their bytes.
+        d.file('mixed.txt', 'a\r\nb\n'),
+        d.file('stray.txt', 'a\r\r\nb\r'),
         d.file('same.txt', 'a\r\nb\r\n'),
         d.file('changed.txt', 'a\r\nc\r\n'),
         d.file('lf.txt', 'a\nc\n'),
