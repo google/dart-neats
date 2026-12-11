@@ -13,22 +13,34 @@
 // limitations under the License.
 
 /// A replacement of the text between two offsets of a string.
-final class const SourceEdit(
+final class SourceEdit {
   /// Offset of the first character that is replaced.
-  final int offset,
+  final int offset;
 
   /// Offset after the last character that is replaced, equal to [offset] when
   /// text is only inserted.
-  final int end,
-  final String replacement,
-) {
+  final int end;
+
+  final String replacement;
+
+  /// Creates an edit that replaces the text from [offset] to [end] with
+  /// [replacement].
+  ///
+  /// Throws if [offset] is negative or [end] is before [offset].
+  SourceEdit(this.offset, this.end, this.replacement) {
+    RangeError.checkNotNegative(offset, 'offset');
+    if (end < offset) {
+      throw RangeError.range(end, offset, null, 'end');
+    }
+  }
+
   /// Applies [edits] to [source] and returns the result.
   ///
   /// The offsets of all [edits] are offsets in [source], and the edits can be
   /// given in any order.
   ///
   /// Throws if:
-  ///  * an edit is not within [source],
+  ///  * an edit ends after the end of [source],
   ///  * two edits overlap or start at the same offset.
   static String applyAll(String source, List<SourceEdit> edits) {
     final sorted = [...edits]..sort((a, b) => a.offset.compareTo(b.offset));
@@ -36,7 +48,7 @@ final class const SourceEdit(
     var offset = 0;
     SourceEdit? previous;
     for (final edit in sorted) {
-      RangeError.checkValidRange(edit.offset, edit.end, source.length);
+      RangeError.checkValueInInterval(edit.end, 0, source.length, 'end');
       if (edit.offset < offset || edit.offset == previous?.offset) {
         throw ArgumentError.value(
           edits,

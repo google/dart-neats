@@ -32,15 +32,18 @@ void main() {
     ).equals('<01two-threeF567>');
   });
 
-  test('applyAll refuses edits that overlap or are outside the source', () {
+  test('an edit has offsets in order', () {
+    check(() => SourceEdit(-1, 2, 'a')).throws<RangeError>();
+    check(() => SourceEdit(5, 4, 'a')).throws<RangeError>();
+  });
+
+  test('applyAll refuses edits that overlap or end after the source', () {
     const source = '0123456789';
     for (final edits in [
       [SourceEdit(2, 5, 'a'), SourceEdit(4, 6, 'b')],
       [SourceEdit(2, 5, 'a'), SourceEdit(2, 3, 'b')],
       [SourceEdit(3, 3, 'a'), SourceEdit(3, 3, 'b')],
       [SourceEdit(5, 11, 'a')],
-      [SourceEdit(-1, 2, 'a')],
-      [SourceEdit(5, 4, 'a')],
     ]) {
       check(() => SourceEdit.applyAll(source, edits)).throws<ArgumentError>();
     }
