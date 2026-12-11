@@ -22,7 +22,6 @@ import '../context.dart';
 import '../model/result.dart' show FileChange;
 import '../source/git.dart';
 import '../source/model.dart' show UnsupportedEntry;
-import '../util/byte_string.dart';
 import '../util/canonical_json.dart';
 import '../util/exceptions.dart';
 import 'git_repository.dart';
@@ -67,13 +66,8 @@ final class TreeStore {
   /// is no such file.
   ///
   /// The [path] is relative to the root of the tree, with `/` as separator.
-  Future<Uint8List?> readFile(TreeId tree, String path) async {
-    final contents = await _repository.readFile(tree, path, binary: true);
-    if (contents == null) {
-      return null;
-    }
-    return bytesOf(contents);
-  }
+  Future<Uint8List?> readFile(TreeId tree, String path) =>
+      _repository.readFileBytes(tree, path);
 
   /// Lists the entries of [tree] that are not files:
   ///  * symbolic links,
@@ -133,22 +127,23 @@ final class TreeStore {
   /// Returns what changed from the tree [from] to the tree [to], as the
   /// output of `git diff`.
   ///
-  /// The diff is a byte string, see [byteString]: the lines of a file in it
-  /// need not be UTF-8. It is empty when the trees are equal.
-  Future<String> diff(TreeId from, TreeId to) => _repository.diff(from, to);
+  /// The diff is bytes, not text: the lines of a file in it need not be
+  /// UTF-8. It is empty when the trees are equal.
+  Future<Uint8List> diff(TreeId from, TreeId to) => _repository.diff(from, to);
 
-  /// Applies [diff], a byte string like [TreeStore.diff] returns, to [tree].
+  /// Applies [diff], bytes like [TreeStore.diff] returns, to [tree].
   ///
   /// Returns the resulting tree, or `null` if [diff] does not apply exactly.
-  Future<TreeId?> apply(TreeId tree, String diff) =>
+  /// A diff that is empty, or has nothing but ASCII whitespace, gives [tree].
+  Future<TreeId?> apply(TreeId tree, List<int> diff) =>
       _repository.apply(tree, diff);
 
-  /// Un-applies [diff], a byte string like [TreeStore.diff] returns, from
-  /// [tree].
+  /// Un-applies [diff], bytes like [TreeStore.diff] returns, from [tree].
   ///
   /// Returns the tree that [diff] applies to with [tree] as the result, or
-  /// `null` if [diff] cannot be un-applied exactly.
-  Future<TreeId?> unapply(TreeId tree, String diff) =>
+  /// `null` if [diff] cannot be un-applied exactly. A diff that is empty, or
+  /// has nothing but ASCII whitespace, gives [tree].
+  Future<TreeId?> unapply(TreeId tree, List<int> diff) =>
       _repository.apply(tree, diff, reverse: true);
 
   /// Applies what changed from the tree [base] to the tree [changed] on top

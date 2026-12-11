@@ -98,8 +98,9 @@ void main() {
     await check(fetch(ref: feature.value.substring(0, 10)))
         .completes((it) => it.equals(feature));
     for (final commit in [first, second, feature]) {
-      await check(repository.readFile(await repository.treeOf(commit), 'a.txt'))
-          .completes((it) => it.isNotNull());
+      await check(
+        repository.readFileBytes(await repository.treeOf(commit), 'a.txt'),
+      ).completes((it) => it.isNotNull());
     }
   });
 

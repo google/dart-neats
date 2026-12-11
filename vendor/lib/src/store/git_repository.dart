@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'dart:convert' show LineSplitter;
+import 'dart:convert' show LineSplitter, utf8;
 import 'dart:io' show Directory, File, Platform, ProcessException;
+import 'dart:typed_data' show Uint8List;
 
 import 'package:path/path.dart' as p;
 
@@ -111,49 +112,70 @@ final class Git {
       ..writeAsStringSync('');
   }
 
-  /// Runs `git` with [arguments] in [workingDirectory] and returns its
-  /// standard output.
+  /// Runs `git` with [arguments] in [workingDirectory] and returns the text
+  /// of its standard output.
   ///
   /// The repository is the folder `.git` in [workingDirectory], which is its
   /// working tree. Both are named to `git`, which fails when the folder is
   /// not a repository. Left to search, `git` uses a repository it finds in a
   /// folder above instead.
   ///
-  /// With [binary], [stdin] and the output are strings with one character for
-  /// each byte. With [remote], `git` runs with the configuration of the user.
+  /// The bytes of [stdin] are the standard input of `git`. With [remote],
+  /// `git` runs with the configuration of the user.
   ///
   /// Throws [GitException] when the exit code is not zero.
   Future<String> run(
     List<String> arguments, {
     required String workingDirectory,
-    String? stdin,
-    bool binary = false,
+    List<int>? stdin,
     bool remote = false,
-  }) async {
-    final result = await tryRun(
+  }) async => _checked(
+    arguments,
+    await tryRun(
       arguments,
       workingDirectory: workingDirectory,
       stdin: stdin,
-      binary: binary,
       remote: remote,
-    );
-    if (result.exitCode != 0) {
+    ),
+  ).stdout;
+
+  /// Runs `git` like [run] and returns the bytes of its standard output,
+  /// which need not be text.
+  Future<Uint8List> runBytes(
+    List<String> arguments, {
+    required String workingDirectory,
+    List<int>? stdin,
+    bool remote = false,
+  }) async => _checked(
+    arguments,
+    await tryRun(
+      arguments,
+      workingDirectory: workingDirectory,
+      stdin: stdin,
+      remote: remote,
+    ),
+  ).stdoutBytes;
+
+  /// Returns [output], the outcome of running `git` with [arguments].
+  ///
+  /// Throws [GitException] when its exit code is not zero.
+  ProcessOutput _checked(List<String> arguments, ProcessOutput output) {
+    if (output.exitCode != 0) {
       throw GitException(
         arguments,
-        result.exitCode,
-        result.stdout,
-        result.stderr,
+        output.exitCode,
+        output.stdout,
+        output.stderr,
       );
     }
-    return result.stdout;
+    return output;
   }
 
   /// Runs `git` like [run], returning the outcome whatever the exit code.
   Future<ProcessOutput> tryRun(
     List<String> arguments, {
     required String workingDirectory,
-    String? stdin,
-    bool binary = false,
+    List<int>? stdin,
     bool remote = false,
   }) async {
     try {
@@ -180,7 +202,6 @@ final class Git {
           'GIT_WORK_TREE': p.absolute(workingDirectory),
         },
         stdin: stdin,
-        binary: binary,
       );
     } on ProcessException catch (e) {
       throw VendorFailure(
@@ -190,6 +211,10 @@ final class Git {
     }
   }
 }
+
+/// The bytes of ASCII whitespace: tab, line feed, vertical tab, form feed,
+/// carriage return and space.
+const _asciiWhitespace = [0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20];
 
 /// A path in the form `git` expects in its arguments on all platforms.
 String gitPath(String path) =>
@@ -282,16 +307,8 @@ final class GitRepository {
     return GitRepository._(git, folder);
   }
 
-  Future<String> _git(
-    List<String> arguments, {
-    String? stdin,
-    bool binary = false,
-  }) => git.run(
-    arguments,
-    workingDirectory: folder,
-    stdin: stdin,
-    binary: binary,
-  );
+  Future<String> _git(List<String> arguments, {List<int>? stdin}) =>
+      git.run(arguments, workingDirectory: folder, stdin: stdin);
 
   /// Stores the index as a tree and returns its id.
   ///
@@ -311,7 +328,7 @@ final class GitRepository {
         'update-index',
         '-z',
         '--index-info',
-      ], stdin: executable.join());
+      ], stdin: utf8.encode(executable.join()));
     }
     return TreeId((await _git(['write-tree'])).trim());
   }
@@ -354,7 +371,7 @@ final class GitRepository {
       'commit-tree',
       tree.value,
       for (final parent in parents) ...['-p', parent.value],
-    ], stdin: message)).trim(),
+    ], stdin: utf8.encode(message))).trim(),
   );
 
   /// Returns the commit that [revision] names, or `null` if there is no such
@@ -413,21 +430,30 @@ final class GitRepository {
   /// Deletes [ref], if it exists.
   Future<void> deleteRef(String ref) => _git(['update-ref', '-d', ref]);
 
-  /// Returns the contents of the file at [path] in [tree], or `null` if there
-  /// is no such file.
+  /// Returns the bytes of the file at [path] in [tree], or `null` if there is
+  /// no such file.
+  Future<Uint8List?> readFileBytes(TreeId tree, String path) async {
+    final result = await git.tryRun([
+      'cat-file',
+      'blob',
+      '$tree:$path',
+    ], workingDirectory: folder);
+    if (result.exitCode != 0) {
+      return null;
+    }
+    return result.stdoutBytes;
+  }
+
+  /// Returns the text of the file at [path] in [tree], or `null` if there is
+  /// no such file.
   ///
-  /// With [binary] the contents have one character for each byte.
-  Future<String?> readFile(
-    TreeId tree,
-    String path, {
-    bool binary = false,
-  }) async {
-    final result = await git.tryRun(
-      ['cat-file', 'blob', '$tree:$path'],
-      workingDirectory: folder,
-      binary: binary,
-    );
-    return result.exitCode == 0 ? result.stdout : null;
+  /// The text is UTF-8, with U+FFFD in place of bytes that are not.
+  Future<String?> readFileString(TreeId tree, String path) async {
+    final bytes = await readFileBytes(tree, path);
+    if (bytes == null) {
+      return null;
+    }
+    return utf8.decode(bytes, allowMalformed: true);
   }
 
   /// Returns the contents of the file or symbolic link with the id [id].
@@ -470,10 +496,12 @@ final class GitRepository {
     await _git(['read-tree', tree.value]);
     await _git(
       ['update-index', '-z', '--index-info'],
-      stdin: [
-        for (final MapEntry(key: path, value: id) in files.entries)
-          '100644 $id\t$path\x00',
-      ].join(),
+      stdin: utf8.encode(
+        [
+          for (final MapEntry(key: path, value: id) in files.entries)
+            '100644 $id\t$path\x00',
+        ].join(),
+      ),
     );
     return await _writeTree();
   }
@@ -536,30 +564,31 @@ final class GitRepository {
   /// patches and without rename detection. It is empty when the trees are
   /// equal.
   ///
-  /// The patch has one character for each byte of the output, the lines of a
-  /// file in it need not be UTF-8.
-  Future<String> diff(TreeId from, TreeId to) => _git([
+  /// The patch is bytes, not text: the lines of a file in it need not be
+  /// UTF-8.
+  Future<Uint8List> diff(TreeId from, TreeId to) => git.runBytes([
     'diff',
     '--binary',
     '--full-index',
     '--no-renames',
     from.value,
     to.value,
-  ], binary: true);
+  ], workingDirectory: folder);
 
-  /// Applies the patch [diff] to [tree] and returns the resulting tree, or
-  /// `null` if the patch does not apply exactly.
+  /// Applies the patch [diff], bytes like [GitRepository.diff] returns, to
+  /// [tree] and returns the resulting tree, or `null` if the patch does not
+  /// apply exactly.
   ///
-  /// The patch has one character for each byte, like the output of
-  /// [GitRepository.diff].
+  /// A patch that is empty, or has nothing but ASCII whitespace, changes
+  /// nothing: the result is [tree].
   ///
   /// With [reverse] the patch is un-applied.
   Future<TreeId?> apply(
     TreeId tree,
-    String diff, {
+    List<int> diff, {
     bool reverse = false,
   }) async {
-    if (diff.trim().isEmpty) {
+    if (diff.every(_asciiWhitespace.contains)) {
       return tree;
     }
     await _git(['read-tree', tree.value]);
@@ -567,7 +596,6 @@ final class GitRepository {
       ['apply', '--cached', if (reverse) '--reverse', '-'],
       workingDirectory: folder,
       stdin: diff,
-      binary: true,
     );
     if (result.exitCode != 0) {
       return null;

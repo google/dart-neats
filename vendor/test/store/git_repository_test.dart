@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'dart:convert' show utf8;
 import 'dart:io' show Directory, File, Platform, Process;
 
 import 'package:checks/checks.dart';
@@ -19,6 +20,8 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/store/git_repository.dart';
+
+import '../checks_ext.dart';
 
 void main() {
   late GitRepository repository;
@@ -190,7 +193,7 @@ void main() {
       final link = await git.run(
         ['hash-object', '-w', '--stdin'],
         workingDirectory: d.path('repo'),
-        stdin: 'sub/b.txt',
+        stdin: utf8.encode('sub/b.txt'),
       );
       final sub = (await git.run([
         'rev-parse',
@@ -201,10 +204,11 @@ void main() {
         (await git.run(
           ['mktree'],
           workingDirectory: d.path('repo'),
-          stdin:
-              '100644 blob ${ids['a.txt']}\ta.txt\n'
-              '120000 blob ${ids['link.txt']}\tlink.txt\n'
-              '040000 tree $sub\tsub\n',
+          stdin: utf8.encode(
+            '100644 blob ${ids['a.txt']}\ta.txt\n'
+            '120000 blob ${ids['link.txt']}\tlink.txt\n'
+            '040000 tree $sub\tsub\n',
+          ),
         )).trim(),
       );
     });
@@ -296,11 +300,13 @@ void main() {
         .completes((it) => it.isNull());
     await check(repository.history('refs/vendor/missing'))
         .completes((it) => it.isEmpty());
-    await check(repository.readFile(tree, 'pubspec.yaml'))
+    await check(repository.readFileString(tree, 'pubspec.yaml'))
         .completes((it) => it.equals('name: a\n'));
-    await check(repository.readFile(tree, 'lib/a.dart'))
-        .completes((it) => it.equals('// a\n'));
-    await check(repository.readFile(tree, 'missing.txt'))
+    await check(repository.readFileBytes(tree, 'lib/a.dart'))
+        .completes((it) => it.isNotNull().deepEquals(utf8.encode('// a\n')));
+    await check(repository.readFileString(tree, 'missing.txt'))
+        .completes((it) => it.isNull());
+    await check(repository.readFileBytes(tree, 'missing.txt'))
         .completes((it) => it.isNull());
   });
 
@@ -405,8 +411,8 @@ void main() {
 
     test('diff() is plain git diff output', () async {
       final diff = await repository.diff(base, changed);
-      check(diff).startsWith('diff --git a/a.txt b/a.txt\nindex ');
-      check(diff)
+      check(diff).text.startsWith('diff --git a/a.txt b/a.txt\nindex ');
+      check(diff).text
         ..contains(
           '--- a/a.txt\n+++ b/a.txt\n@@ -1,5 +1,5 @@\n one\n-two\n+TWO\n',
         )
@@ -431,9 +437,12 @@ void main() {
           .completes((it) => it.isNull());
       await check(repository.apply(base, diff, reverse: true))
           .completes((it) => it.isNull());
-      await check(repository.apply(base, ''))
-          .completes((it) => it.equals(base));
-      await check(repository.apply(base, 'not a patch\n'))
+      // A patch without anything but whitespace changes nothing.
+      for (final empty in ['', '\n', ' \t\r\n']) {
+        await check(repository.apply(base, utf8.encode(empty)))
+            .completes((it) => it.equals(base));
+      }
+      await check(repository.apply(base, utf8.encode('not a patch\n')))
           .completes((it) => it.isNull());
     });
 
@@ -445,16 +454,19 @@ void main() {
           '+++ b/run.sh\n'
           '@@ -0,0 +1 @@\n'
           '+echo\n';
-      final tree = await repository.apply(base, added);
+      final tree = await repository.apply(base, utf8.encode(added));
       check(tree).equals(
-        await repository.apply(base, added.replaceFirst('100755', '100644')),
+        await repository.apply(
+          base,
+          utf8.encode(added.replaceFirst('100755', '100644')),
+        ),
       );
       await check(repository.diff(base, tree!))
-          .completes((it) => it.contains('new file mode 100644\n'));
+          .completes((it) => it.text.contains('new file mode 100644\n'));
       // A patch that changes a mode only changes nothing.
       const mode =
           'diff --git a/a.txt b/a.txt\nold mode 100644\nnew mode 100755\n';
-      await check(repository.apply(base, mode))
+      await check(repository.apply(base, utf8.encode(mode)))
           .completes((it) => it.equals(base));
     });
 
@@ -607,9 +619,9 @@ void main() {
         check(File(d.path('out/a.txt')).readAsStringSync())
             .contains('\n<<<<<<< ');
         // The working tree of the repository has the attributes now.
-        await check(
-          repository.diff(base, changed),
-        ).completes((it) => it.contains('@@ -1,5 +1,5 @@\n one\n-two\n+TWO\n'));
+        await check(repository.diff(base, changed)).completes(
+          (it) => it.text.contains('@@ -1,5 +1,5 @@\n one\n-two\n+TWO\n'),
+        );
       });
 
       test('gives the same tree when the change is there already', () async {

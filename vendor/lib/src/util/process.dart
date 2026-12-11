@@ -14,32 +14,35 @@
 
 import 'dart:convert' show utf8;
 import 'dart:io' show Process;
-import 'dart:typed_data' show BytesBuilder;
-
-import 'byte_string.dart';
+import 'dart:typed_data' show BytesBuilder, Uint8List;
 
 /// Outcome of a process started with [runProcess].
-final class ProcessOutput(
-  final int exitCode,
-  final String stdout,
-  final String stderr,
-);
+final class ProcessOutput {
+  final int exitCode;
+
+  /// The bytes that the process wrote to its standard output.
+  final Uint8List stdoutBytes;
+
+  /// What the process wrote to its standard error, as text like [stdout].
+  final String stderr;
+
+  ProcessOutput(this.exitCode, this.stdoutBytes, this.stderr);
+
+  /// The text of [stdoutBytes]: UTF-8, with U+FFFD in place of bytes that are
+  /// not.
+  String get stdout => utf8.decode(stdoutBytes, allowMalformed: true);
+}
 
 /// Runs [executable] with [arguments] and waits for it to exit.
 ///
 /// The process gets exactly the variables in [environment]. When [stdin] is
-/// given it is written to the standard input of the process. Input and output
-/// are UTF-8.
-///
-/// With [binary], [stdin] and the standard output are byte strings instead,
-/// see [byteString], for data that need not be UTF-8.
+/// given, its bytes are written to the standard input of the process.
 Future<ProcessOutput> runProcess(
   String executable,
   List<String> arguments, {
   required String workingDirectory,
   required Map<String, String> environment,
-  String? stdin,
-  bool binary = false,
+  List<int>? stdin,
 }) async {
   final process = await Process.start(
     executable,
@@ -51,21 +54,20 @@ Future<ProcessOutput> runProcess(
   final stdout = _read(process.stdout);
   final stderr = _read(process.stderr);
   if (stdin != null) {
-    process.stdin.add(binary ? bytesOf(stdin) : utf8.encode(stdin));
+    process.stdin.add(stdin);
   }
   // The process may exit without reading its input.
   await process.stdin.close().catchError((_) {});
   final exitCode = await process.exitCode;
-  final output = await stdout;
   return ProcessOutput(
     exitCode,
-    binary ? byteString(output) : utf8.decode(output, allowMalformed: true),
+    await stdout,
     utf8.decode(await stderr, allowMalformed: true),
   );
 }
 
 /// Reads all bytes of [stream].
-Future<List<int>> _read(Stream<List<int>> stream) async {
+Future<Uint8List> _read(Stream<List<int>> stream) async {
   final bytes = BytesBuilder(copy: false);
   await stream.forEach(bytes.add);
   return bytes.takeBytes();

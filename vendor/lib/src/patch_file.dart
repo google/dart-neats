@@ -14,12 +14,14 @@
 
 import 'dart:convert' show utf8;
 import 'dart:io' show Directory, File;
+import 'dart:typed_data' show BytesBuilder, Uint8List;
 
+import 'package:collection/collection.dart' show ListEquality;
 import 'package:path/path.dart' as p;
 
 import 'context.dart';
 import 'store/tree_store.dart';
-import 'util/byte_string.dart';
+import 'util/bytes.dart';
 import 'util/line_endings.dart';
 
 /// Folder holding the patch files, relative to the root package.
@@ -42,10 +44,10 @@ final class PatchFile {
 
   /// The output of `git diff`, empty for a patch that changes nothing.
   ///
-  /// This is a byte string, see [byteString]: the lines of a file in it need
-  /// not be UTF-8. It has no CR LF: no line of a vendored text file ends in
-  /// CR, and the contents of binary files are encoded.
-  final String diff;
+  /// This is bytes, not text: the lines of a file in it need not be UTF-8.
+  /// It has no CR LF: no line of a vendored text file ends in CR, and the
+  /// contents of binary files are encoded.
+  final Uint8List diff;
 
   PatchFile({this.description = '', required this.diff});
 
@@ -55,21 +57,26 @@ final class PatchFile {
   /// The description, which is UTF-8, ends at the first line that starts a
   /// diff.
   factory PatchFile.parse(List<int> bytes) {
-    var text = byteString(toLf(bytes));
-    if (text.startsWith(_byteOrderMark)) {
-      text = text.substring(_byteOrderMark.length);
+    var contents = toLf(bytes);
+    if (hasPrefix(contents, _byteOrderMark)) {
+      contents = Uint8List.sublistView(contents, _byteOrderMark.length);
     }
-    final start = text.startsWith(_diffHeader)
-        ? 0
-        : switch (text.indexOf('\n$_diffHeader')) {
-            -1 => text.length,
-            final index => index + 1,
-          };
+    // The number of bytes before the first line that starts a diff.
+    var start = 0;
+    for (final line in linesOf(contents)) {
+      if (hasPrefix(line, _diffHeaderBytes)) {
+        break;
+      }
+      start += line.length;
+    }
     return PatchFile(
       description: utf8
-          .decode(bytesOf(text.substring(0, start)), allowMalformed: true)
+          .decode(
+            Uint8List.sublistView(contents, 0, start),
+            allowMalformed: true,
+          )
           .trimRight(),
-      diff: text.substring(start),
+      diff: Uint8List.sublistView(contents, start),
     );
   }
 
@@ -104,7 +111,7 @@ final class PatchFile {
   Future<bool> _givesCr(TreeStore store, TreeId tree, TreeId result) async {
     // The lines of the diff have no CR, only the encoded contents of a binary
     // file can give one.
-    if (!diff.contains('\n$_binaryHeader\n')) {
+    if (!linesOf(diff).any(_isBinaryHeader)) {
       return false;
     }
     for (final change in await store.changes(tree, result)) {
@@ -138,18 +145,24 @@ final class PatchFile {
   /// The bytes of the patch file.
   List<int> toBytes() => [
     if (description.isNotEmpty) ...utf8.encode('$description\n\n'),
-    ...bytesOf(diff),
+    ...diff,
   ];
 }
 
-/// The bytes that some editors put at the start of a UTF-8 file, as one
-/// character each.
-const _byteOrderMark = '\u00EF\u00BB\u00BF';
+/// The bytes that some editors put at the start of a UTF-8 file.
+const _byteOrderMark = [0xEF, 0xBB, 0xBF];
 
+/// What the line that starts the diff of a file starts with.
 const _diffHeader = 'diff --git ';
 
+final _diffHeaderBytes = utf8.encode(_diffHeader);
+
 /// The line of a diff that the encoded contents of a binary file follow.
-const _binaryHeader = 'GIT binary patch';
+final _binaryHeader = utf8.encode('GIT binary patch\n');
+
+/// Whether [line], a line of a diff with its LF, is [_binaryHeader].
+bool _isBinaryHeader(Uint8List line) =>
+    const ListEquality<int>().equals(line, _binaryHeader);
 
 /// Whether [description] can be the description of a patch file, which ends
 /// at the first line that starts a diff.
@@ -163,21 +176,21 @@ bool isValidDescription(String description) =>
 /// diff of the next file. They are compressed, and what a compression gives
 /// differs between installations of `git`. The `index` line of the file, which
 /// stays, has the ids of the contents.
-String withoutBinaryContents(String diff) {
-  final lines = <String>[];
+Uint8List withoutBinaryContents(Uint8List diff) {
+  final kept = BytesBuilder();
   var contents = false;
-  for (final line in diff.split('\n')) {
-    if (line.startsWith(_diffHeader)) {
+  for (final line in linesOf(diff)) {
+    if (hasPrefix(line, _diffHeaderBytes)) {
       contents = false;
     }
     if (!contents) {
-      lines.add(line);
+      kept.add(line);
     }
-    if (line == _binaryHeader) {
+    if (_isBinaryHeader(line)) {
       contents = true;
     }
   }
-  return lines.join('\n');
+  return kept.takeBytes();
 }
 
 /// Lists the names of the patches of [name] that have a file.

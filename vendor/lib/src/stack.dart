@@ -13,6 +13,9 @@
 // limitations under the License.
 
 import 'dart:convert' show jsonEncode;
+import 'dart:typed_data' show Uint8List;
+
+import 'package:collection/collection.dart' show ListEquality;
 
 import 'context.dart';
 import 'model/lock.dart';
@@ -258,11 +261,14 @@ extension ProjectStacks on Project {
   Future<bool> _isPatch(
     TreeStore store,
     PatchFile file,
-    String diff,
+    Uint8List diff,
     StackPatch patch,
   ) async =>
-      file.diff == diff ||
-      (withoutBinaryContents(file.diff) == withoutBinaryContents(diff) &&
+      _sameBytes(file.diff, diff) ||
+      (_sameBytes(
+            withoutBinaryContents(file.diff),
+            withoutBinaryContents(diff),
+          ) &&
           await file.applyTo(store, patch.parentTree) == patch.tree);
 
   /// Derives the applied stack from the vendored folder of [name], by
@@ -483,3 +489,7 @@ extension ProjectStacks on Project {
         ...locked.toJson()..remove('patches'),
       });
 }
+
+/// Whether [a] and [b] have the same bytes.
+bool _sameBytes(List<int> a, List<int> b) =>
+    const ListEquality<int>().equals(a, b);

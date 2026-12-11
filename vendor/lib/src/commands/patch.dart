@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'dart:typed_data' show Uint8List;
+
 import '../config_editor.dart';
 import '../context.dart';
 import '../model/config.dart';
@@ -73,7 +75,7 @@ Future<PatchResult> patchNew(
 
   final project = package.project;
   final stack = package.stack.push(slug, package.disk);
-  PatchFile(description: text, diff: '').write(ctx, name, slug);
+  PatchFile(description: text, diff: Uint8List(0)).write(ctx, name, slug);
   ConfigEditor.read(ctx)
     ..insertPatch(name, package.locked.patches.length, slug)
     ..save();

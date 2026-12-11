@@ -21,6 +21,7 @@ import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/patch_file.dart';
 import 'package:vendor/src/store/tree_store.dart';
 
+import 'checks_ext.dart';
 import 'test_project.dart';
 
 const _diff = '''
@@ -41,7 +42,7 @@ void main() {
     test('a diff without description', () {
       final patch = parse(_diff);
       check(patch.description).isEmpty();
-      check(patch.diff).equals(_diff);
+      check(patch.diff).text.equals(_diff);
       check(contentsOf(patch)).equals(_diff);
     });
 
@@ -54,10 +55,10 @@ void main() {
         'Fixes a, with café.\n\n'
         'More about the fix,\nwith diff --git in the text.',
       );
-      check(patch.diff).equals(_diff);
+      check(patch.diff).text.equals(_diff);
       check(contentsOf(patch)).equals(contents);
       check(parse('\u{FEFF}$contents').description).equals(patch.description);
-      check(parse('\u{FEFF}$_diff').diff).equals(_diff);
+      check(parse('\u{FEFF}$_diff').diff).text.equals(_diff);
     });
 
     test('a description without diff', () {
@@ -72,12 +73,12 @@ void main() {
     test('CR LF is read as LF', () {
       final patch = parse('Fixes a.\n$_diff'.replaceAll('\n', '\r\n'));
       check(patch.description).equals('Fixes a.');
-      check(patch.diff).equals(_diff);
+      check(patch.diff).text.equals(_diff);
 
       // In some lines only.
       final mixed = parse('Fixes a.\r\n\n${_diff.replaceAll(';\n', ';\r\n')}');
       check(mixed.description).equals('Fixes a.');
-      check(mixed.diff).equals(_diff);
+      check(mixed.diff).text.equals(_diff);
     });
 
     test('bytes in a diff that are not UTF-8 are kept', () {
@@ -88,7 +89,7 @@ void main() {
       ];
       final patch = PatchFile.parse(bytes);
       check(patch.description).equals('Fixes café.');
-      check(patch.diff).equals('$_diff+\u00E9\n');
+      check(patch.diff).deepEquals([...utf8.encode(_diff), 0x2B, 0xE9, 0x0A]);
       check(patch.toBytes()).deepEquals(bytes);
     });
   });
@@ -110,7 +111,10 @@ void main() {
       final ctx = project.context;
       check(PatchFile.read(ctx, 'foo', 'fix')).isNull();
 
-      PatchFile(description: 'Fixes a.', diff: _diff).write(ctx, 'foo', 'fix');
+      PatchFile(
+        description: 'Fixes a.',
+        diff: utf8.encode(_diff),
+      ).write(ctx, 'foo', 'fix');
       await d
           .file(
             'app/lib/src/third_party/patch/foo-fix.patch',
@@ -119,23 +123,32 @@ void main() {
           .validate();
       final patch = PatchFile.read(ctx, 'foo', 'fix')!;
       check(patch.description).equals('Fixes a.');
-      check(patch.diff).equals(_diff);
+      check(patch.diff).text.equals(_diff);
     });
 
     test('write() keeps the line endings of the file', () async {
       final ctx = project.context;
       final file = File(d.path('app/lib/src/third_party/patch/foo-fix.patch'));
-      PatchFile(description: 'Fixes a.', diff: _diff).write(ctx, 'foo', 'fix');
+      PatchFile(
+        description: 'Fixes a.',
+        diff: utf8.encode(_diff),
+      ).write(ctx, 'foo', 'fix');
       final converted = file.readAsStringSync().replaceAll('\n', '\r\n');
       file.writeAsStringSync(converted);
       final modified = file.lastModifiedSync();
 
       // The same patch is not written again.
-      PatchFile(description: 'Fixes a.', diff: _diff).write(ctx, 'foo', 'fix');
+      PatchFile(
+        description: 'Fixes a.',
+        diff: utf8.encode(_diff),
+      ).write(ctx, 'foo', 'fix');
       check(file.readAsStringSync()).equals(converted);
       check(file.lastModifiedSync()).equals(modified);
 
-      PatchFile(description: 'Fixes b.', diff: _diff).write(ctx, 'foo', 'fix');
+      PatchFile(
+        description: 'Fixes b.',
+        diff: utf8.encode(_diff),
+      ).write(ctx, 'foo', 'fix');
       check(file.readAsStringSync())
           .equals('Fixes b.\n\n$_diff'.replaceAll('\n', '\r\n'));
     });
@@ -195,7 +208,7 @@ void main() {
     await check(toLf.applyTo(store, crLf)).completes((it) => it.isNull());
 
     final toCrLf = PatchFile(diff: await store.diff(binary, crLf));
-    check(toCrLf.diff).contains('GIT binary patch');
+    check(toCrLf.diff).text.contains('GIT binary patch');
     await check(store.apply(binary, toCrLf.diff))
         .completes((it) => it.equals(crLf));
     await check(toCrLf.applyTo(store, binary)).completes((it) => it.isNull());
@@ -214,17 +227,18 @@ literal 0
 HcmV?d00001
 
 ''';
-    check(withoutBinaryContents(_diff)).equals(_diff);
-    check(withoutBinaryContents('$binary$_diff')).equals('''
+    String without(String diff) =>
+        utf8.decode(withoutBinaryContents(utf8.encode(diff)));
+
+    check(without(_diff)).equals(_diff);
+    check(without('$binary$_diff')).equals('''
 diff --git a/lib/data.bin b/lib/data.bin
 new file mode 100644
 index 0000000..3333333
 GIT binary patch
 $_diff''');
-    check(withoutBinaryContents('$_diff$binary')).equals(
-      withoutBinaryContents(
-        '$_diff${binary.replaceAll('NcmZQzWMT#Y01f~L', 'other')}',
-      ),
+    check(without('$_diff$binary')).equals(
+      without('$_diff${binary.replaceAll('NcmZQzWMT#Y01f~L', 'other')}'),
     );
   });
 }

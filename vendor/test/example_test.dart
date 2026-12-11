@@ -23,6 +23,8 @@ import 'package:vendor/src/patch_file.dart';
 import 'package:vendor/src/version.dart';
 import 'package:yaml/yaml.dart' show loadYaml;
 
+import 'checks_ext.dart';
+
 void main() {
   test('the example is in sync with this version', () {
     final config = VendorConfig.fromYaml(
@@ -45,7 +47,7 @@ void main() {
           File('example/${patchPath(name, slug)}').readAsBytesSync(),
         );
         check(patch.description).isNotEmpty();
-        check(patch.diff).startsWith('diff --git ');
+        check(patch.diff).text.startsWith('diff --git ');
       }
     }
   });

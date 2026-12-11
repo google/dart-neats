@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'dart:convert' show utf8;
 import 'dart:io' show Directory, Platform;
 
 import 'package:test_descriptor/test_descriptor.dart' as d;
@@ -49,7 +50,7 @@ final class TestGitRepository {
     final id = await _git.run(
       ['hash-object', '-w', '--stdin'],
       workingDirectory: this.path,
-      stdin: target,
+      stdin: utf8.encode(target),
     );
     await run([
       'update-index',

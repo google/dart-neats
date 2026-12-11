@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'dart:convert' show latin1;
+import 'dart:convert' show latin1, utf8;
 import 'dart:io' show Directory, File, Platform, Process;
 
 import 'package:checks/checks.dart';
@@ -181,7 +181,8 @@ vendored_dependencies:
           patched.tree.value,
         ], workingDirectory: d.path('app/.dart_tool/vendor/cache/foo'));
     check(other).not((it) => it.equals(written));
-    check(withoutBinaryContents(other)).equals(withoutBinaryContents(written));
+    check(withoutBinaryContents(utf8.encode(other)))
+        .deepEquals(withoutBinaryContents(utf8.encode(written)));
     project.write(path, other);
 
     await check(verifyProblems()).completes((it) => it.isEmpty());

@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'dart:convert' show utf8;
+
 import 'package:checks/checks.dart';
 import 'package:vendor/src/model/result.dart';
 import 'package:vendor/src/store/tree_store.dart';
@@ -50,4 +52,10 @@ extension MergeResultChecks on Subject<MergeResult> {
 
 extension MergeConflictChecks on Subject<MergeConflict> {
   Subject<List<String>> get files => has((m) => m.files, 'files');
+}
+
+extension BytesChecks on Subject<List<int>> {
+  /// The bytes as text: UTF-8, with U+FFFD in place of bytes that are not.
+  Subject<String> get text =>
+      has((bytes) => utf8.decode(bytes, allowMalformed: true), 'text');
 }
