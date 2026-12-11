@@ -12,13 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'dart:convert' show latin1, utf8;
+import 'dart:convert' show utf8;
 import 'dart:io' show Directory, File;
 
 import 'package:path/path.dart' as p;
 
 import 'context.dart';
 import 'repository.dart';
+import 'util/byte_string.dart';
 import 'util/line_endings.dart';
 
 /// Folder holding the patch files, relative to the root package.
@@ -41,9 +42,9 @@ final class PatchFile {
 
   /// The output of `git diff`, empty for a patch that changes nothing.
   ///
-  /// This has one character for each byte of the output, the lines of a file
-  /// in it need not be UTF-8. It has no CR LF: no line of a vendored text
-  /// file ends in CR, and the contents of binary files are encoded.
+  /// This is a byte string, see [byteString]: the lines of a file in it need
+  /// not be UTF-8. It has no CR LF: no line of a vendored text file ends in
+  /// CR, and the contents of binary files are encoded.
   final String diff;
 
   PatchFile({this.description = '', required this.diff});
@@ -54,7 +55,7 @@ final class PatchFile {
   /// The description, which is UTF-8, ends at the first line that starts a
   /// diff.
   factory PatchFile.parse(List<int> bytes) {
-    var text = latin1.decode(toLf(bytes));
+    var text = byteString(toLf(bytes));
     if (text.startsWith(_byteOrderMark)) {
       text = text.substring(_byteOrderMark.length);
     }
@@ -66,7 +67,7 @@ final class PatchFile {
           };
     return PatchFile(
       description: utf8
-          .decode(latin1.encode(text.substring(0, start)), allowMalformed: true)
+          .decode(bytesOf(text.substring(0, start)), allowMalformed: true)
           .trimRight(),
       diff: text.substring(start),
     );
@@ -99,7 +100,7 @@ final class PatchFile {
       if (contents == null) {
         continue;
       }
-      final bytes = latin1.encode(contents);
+      final bytes = bytesOf(contents);
       // A text file with a CR before a line end is one that [toLf] shortens.
       if (!isBinary(bytes) && toLf(bytes).length != bytes.length) {
         return null;
@@ -126,7 +127,7 @@ final class PatchFile {
   /// The bytes of the patch file.
   List<int> toBytes() => [
     if (description.isNotEmpty) ...utf8.encode('$description\n\n'),
-    ...latin1.encode(diff),
+    ...bytesOf(diff),
   ];
 }
 

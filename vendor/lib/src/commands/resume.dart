@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'dart:convert' show LineSplitter, latin1;
+import 'dart:convert' show LineSplitter, utf8;
 import 'dart:io' show Directory, File;
 
 import 'package:path/path.dart' as p;
@@ -158,5 +158,5 @@ Operation _requireOperation(VendorContext ctx) =>
 
 /// Whether [file] has a line that starts or ends a conflict.
 bool _hasConflictMarkers(File file) => const LineSplitter()
-    .convert(latin1.decode(file.readAsBytesSync()))
+    .convert(utf8.decode(file.readAsBytesSync(), allowMalformed: true))
     .any((line) => line.startsWith('<<<<<<< ') || line.startsWith('>>>>>>> '));
