@@ -41,3 +41,9 @@ final class UnsupportedEntry(
   /// What the entry is, for example `symbolic link to a folder`.
   final String reason,
 );
+
+extension UnsupportedEntries on List<UnsupportedEntry> {
+  /// The entry at [path], or `null` if there is none.
+  UnsupportedEntry? at(String path) =>
+      where((entry) => entry.path == path).firstOrNull;
+}

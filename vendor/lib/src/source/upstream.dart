@@ -57,13 +57,11 @@ Future<Upstream> fetchUpstream(
       pin is LockedGitSource ? pin : null,
     ),
   };
-  for (final entry in unsupportedEntries) {
-    if (entry.path == 'pubspec.yaml') {
-      throw VendorFailure(
-        ExitCode.data,
-        'The pubspec.yaml of package $package is a ${entry.reason}.',
-      );
-    }
+  if (unsupportedEntries.at('pubspec.yaml') case final entry?) {
+    throw VendorFailure(
+      ExitCode.data,
+      'The pubspec.yaml of package $package is a ${entry.reason}.',
+    );
   }
   final pubspec = await store.readFile(tree, 'pubspec.yaml');
   if (pubspec == null) {
