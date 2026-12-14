@@ -14,7 +14,9 @@
 
 import 'dart:convert' show utf8;
 import 'dart:io' show Process;
-import 'dart:typed_data' show BytesBuilder, Uint8List;
+import 'dart:typed_data' show Uint8List;
+
+import 'package:async/async.dart' show collectBytes;
 
 /// Outcome of a process started with [runProcess].
 final class ProcessOutput {
@@ -51,8 +53,8 @@ Future<ProcessOutput> runProcess(
     environment: environment,
     includeParentEnvironment: false,
   );
-  final stdout = _read(process.stdout);
-  final stderr = _read(process.stderr);
+  final stdout = collectBytes(process.stdout);
+  final stderr = collectBytes(process.stderr);
   if (stdin != null) {
     process.stdin.add(stdin);
   }
@@ -64,11 +66,4 @@ Future<ProcessOutput> runProcess(
     await stdout,
     utf8.decode(await stderr, allowMalformed: true),
   );
-}
-
-/// Reads all bytes of [stream].
-Future<Uint8List> _read(Stream<List<int>> stream) async {
-  final bytes = BytesBuilder(copy: false);
-  await stream.forEach(bytes.add);
-  return bytes.takeBytes();
 }
