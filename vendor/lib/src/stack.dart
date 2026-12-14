@@ -15,14 +15,13 @@
 import 'dart:convert' show jsonEncode;
 import 'dart:typed_data' show Uint8List;
 
-import 'package:collection/collection.dart' show ListEquality;
-
 import 'context.dart';
 import 'model/lock.dart';
 import 'model/operation.dart';
 import 'patch_file.dart';
 import 'project.dart';
 import 'store/tree_store.dart';
+import 'util/bytes.dart';
 import 'util/canonical_json.dart';
 import 'util/exceptions.dart';
 
@@ -272,8 +271,8 @@ extension ProjectStacks on Project {
     Uint8List diff,
     StackPatch patch,
   ) async =>
-      _sameBytes(file.diff, diff) ||
-      (_sameBytes(
+      sameBytes(file.diff, diff) ||
+      (sameBytes(
             withoutBinaryContents(file.diff),
             withoutBinaryContents(diff),
           ) &&
@@ -543,5 +542,3 @@ extension ProjectStacks on Project {
 }
 
 /// Whether [a] and [b] have the same bytes.
-bool _sameBytes(List<int> a, List<int> b) =>
-    const ListEquality<int>().equals(a, b);

@@ -30,9 +30,9 @@ import 'dart:io' show Directory, File, FileSystemEntity, FileSystemEntityType;
 import 'dart:io' show Link;
 import 'dart:typed_data' show BytesBuilder, Uint8List;
 
-import 'package:collection/collection.dart' show ListEquality;
 import 'package:path/path.dart' as p;
 
+import 'bytes.dart';
 import 'exceptions.dart';
 
 const _cr = 0x0D;
@@ -179,11 +179,10 @@ LineEnding lineEndingOf(File file) => file.existsSync()
 /// endings are: when [toLf] gives [text] for it.
 void writeTextFile(
   File file,
-  List<int> text, {
+  Uint8List text, {
   LineEnding lineEnding = LineEnding.lineFeed,
 }) {
-  if (file.existsSync() &&
-      const ListEquality<int>().equals(toLf(file.readAsBytesSync()), text)) {
+  if (file.existsSync() && sameBytes(toLf(file.readAsBytesSync()), text)) {
     return;
   }
   file
@@ -225,11 +224,10 @@ void keepLineEndings(String folder, String existing) {
     if (isBinary(bytes) || isBinary(oldBytes)) {
       continue;
     }
-    const sameBytes = ListEquality<int>();
-    final kept = sameBytes.equals(toLf(oldBytes), bytes)
+    final kept = sameBytes(toLf(oldBytes), bytes)
         ? oldBytes
         : _withLineEnding(bytes, detectLineEnding(oldBytes));
-    if (!sameBytes.equals(kept, bytes)) {
+    if (!sameBytes(kept, bytes)) {
       entity.writeAsBytesSync(kept);
     }
   }

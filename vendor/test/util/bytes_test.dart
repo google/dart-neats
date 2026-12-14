@@ -36,12 +36,22 @@ void main() {
     check(bytes).deepEquals([1, 10, 3]);
   });
 
+  Uint8List bytes(List<int> values) => Uint8List.fromList(values);
+
   test('hasPrefix() compares the first bytes', () {
-    check(hasPrefix([1, 2, 3], [1, 2])).isTrue();
-    check(hasPrefix([1, 2, 3], [1, 2, 3])).isTrue();
-    check(hasPrefix([1, 2, 3], [])).isTrue();
-    check(hasPrefix([], [])).isTrue();
-    check(hasPrefix([1, 2, 3], [2])).isFalse();
-    check(hasPrefix([1, 2], [1, 2, 3])).isFalse();
+    check(hasPrefix(bytes([1, 2, 3]), bytes([1, 2]))).isTrue();
+    check(hasPrefix(bytes([1, 2, 3]), bytes([1, 2, 3]))).isTrue();
+    check(hasPrefix(bytes([1, 2, 3]), bytes([]))).isTrue();
+    check(hasPrefix(bytes([]), bytes([]))).isTrue();
+    check(hasPrefix(bytes([1, 2, 3]), bytes([2]))).isFalse();
+    check(hasPrefix(bytes([1, 2]), bytes([1, 2, 3]))).isFalse();
+  });
+
+  test('sameBytes() compares all bytes', () {
+    check(sameBytes(bytes([]), bytes([]))).isTrue();
+    check(sameBytes(bytes([1, 2]), bytes([1, 2]))).isTrue();
+    check(sameBytes(bytes([1, 2]), bytes([1, 3]))).isFalse();
+    check(sameBytes(bytes([1, 2]), bytes([1, 2, 3]))).isFalse();
+    check(sameBytes(bytes([1, 2, 3]), bytes([1, 2]))).isFalse();
   });
 }

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'dart:typed_data' show Uint8List;
+import 'dart:typed_data' show Uint8List, Uint8ListComparison;
 
 /// Returns the lines of [bytes], each with the LF that ends it.
 ///
@@ -34,16 +34,12 @@ List<Uint8List> linesOf(Uint8List bytes) {
 }
 
 /// Whether [bytes] starts with the bytes of [prefix].
-bool hasPrefix(List<int> bytes, List<int> prefix) {
-  if (bytes.length < prefix.length) {
-    return false;
-  }
-  for (var i = 0; i < prefix.length; i++) {
-    if (bytes[i] != prefix[i]) {
-      return false;
-    }
-  }
-  return true;
-}
+bool hasPrefix(Uint8List bytes, Uint8List prefix) =>
+    bytes.length >= prefix.length &&
+    bytes.rangeEquals(0, prefix.length, prefix);
+
+/// Whether [a] and [b] have the same bytes.
+bool sameBytes(Uint8List a, Uint8List b) =>
+    a.length == b.length && a.rangeEquals(0, a.length, b);
 
 const _lineFeed = 0x0A;

@@ -16,7 +16,6 @@ import 'dart:convert' show utf8;
 import 'dart:io' show Directory, File;
 import 'dart:typed_data' show BytesBuilder, Uint8List;
 
-import 'package:collection/collection.dart' show ListEquality;
 import 'package:path/path.dart' as p;
 
 import 'context.dart';
@@ -143,14 +142,14 @@ final class PatchFile {
   }
 
   /// The bytes of the patch file.
-  List<int> toBytes() => [
+  Uint8List toBytes() => Uint8List.fromList([
     if (description.isNotEmpty) ...utf8.encode('$description\n\n'),
     ...diff,
-  ];
+  ]);
 }
 
 /// The bytes that some editors put at the start of a UTF-8 file.
-const _byteOrderMark = [0xEF, 0xBB, 0xBF];
+final _byteOrderMark = Uint8List.fromList([0xEF, 0xBB, 0xBF]);
 
 /// What the line that starts the diff of a file starts with.
 const _diffHeader = 'diff --git ';
@@ -161,8 +160,7 @@ final _diffHeaderBytes = utf8.encode(_diffHeader);
 final _binaryHeader = utf8.encode('GIT binary patch\n');
 
 /// Whether [line], a line of a diff with its LF, is [_binaryHeader].
-bool _isBinaryHeader(Uint8List line) =>
-    const ListEquality<int>().equals(line, _binaryHeader);
+bool _isBinaryHeader(Uint8List line) => sameBytes(line, _binaryHeader);
 
 /// Whether [description] can be the description of a patch file, which ends
 /// at the first line that starts a diff.

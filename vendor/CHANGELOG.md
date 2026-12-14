@@ -20,7 +20,7 @@ run `dart run vendor`.
    one without lints.
  * Import rewrites cover every Dart file of the root package, and `part`,
    `part of` and `/// @docImport` directives.
- * `git` 2.32 and Dart 3.13 or newer are required.
+ * `git` 2.32 and Dart 3.14 or newer are required.
 
 ## v0.9.8
  * Bump `package:analyzer` to `^10.0.0`.
