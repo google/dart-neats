@@ -20,6 +20,7 @@ import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/store/git_repository.dart';
 import 'package:vendor/src/source/git.dart';
 import 'package:vendor/src/util/exceptions.dart';
+import 'package:vendor/src/util/git.dart';
 
 import '../checks_ext.dart';
 import '../test_git_repository.dart';

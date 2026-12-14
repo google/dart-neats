@@ -21,6 +21,7 @@ import '../source/git.dart';
 import '../source/model.dart' show UnsupportedEntry;
 import '../util/canonical_json.dart';
 import '../util/exceptions.dart';
+import '../util/git.dart';
 import 'git_repository.dart';
 
 export 'git_repository.dart' show TreeId;

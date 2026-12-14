@@ -16,7 +16,8 @@ import 'dart:convert' show utf8;
 import 'dart:io' show Directory, Platform;
 
 import 'package:test_descriptor/test_descriptor.dart' as d;
-import 'package:vendor/src/store/git_repository.dart';
+import 'package:vendor/src/store/git_repository.dart' show CommitId;
+import 'package:vendor/src/util/git.dart';
 
 /// A git repository in the sandbox to vendor packages from.
 final class TestGitRepository {

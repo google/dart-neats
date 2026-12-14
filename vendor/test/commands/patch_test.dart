@@ -21,8 +21,8 @@ import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/model/result.dart';
 import 'package:vendor/src/patch_file.dart';
 import 'package:vendor/src/stack.dart' show appliedStackName;
-import 'package:vendor/src/store/git_repository.dart' show Git;
 import 'package:vendor/src/store/tree_store.dart';
+import 'package:vendor/src/util/git.dart';
 
 import '../checks_ext.dart';
 import '../test_project.dart';
