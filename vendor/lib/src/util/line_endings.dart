@@ -173,21 +173,23 @@ LineEnding lineEndingOf(File file) => file.existsSync()
     ? detectLineEnding(file.readAsBytesSync())
     : LineEnding.lineFeed;
 
-/// Writes [text], which is as [toLf] gives it, to [file] with [lineEnding].
+/// Writes [text] to [file] with [lineEnding].
 ///
-/// The file is not written when it holds [text] already, whatever its line
-/// endings are: when [toLf] gives [text] for it.
+/// The line endings of [text] do not matter, it is read with [toLf]. The
+/// file is not written when it holds [text] already, whatever its line
+/// endings are: when [toLf] gives the same for both.
 void writeTextFile(
   File file,
   Uint8List text, {
   LineEnding lineEnding = LineEnding.lineFeed,
 }) {
-  if (file.existsSync() && sameBytes(toLf(file.readAsBytesSync()), text)) {
+  final lines = toLf(text);
+  if (file.existsSync() && sameBytes(toLf(file.readAsBytesSync()), lines)) {
     return;
   }
   file
     ..parent.createSync(recursive: true)
-    ..writeAsBytesSync(_withLineEnding(text, lineEnding));
+    ..writeAsBytesSync(_withLineEnding(lines, lineEnding));
 }
 
 /// Returns [text], which is as [toLf] gives it, with [lineEnding] at the end
@@ -203,12 +205,13 @@ Uint8List _withLineEnding(List<int> text, LineEnding lineEnding) {
   return bytes.takeBytes();
 }
 
-/// Gives the text files in [folder], which are as [toLf] gives them, the
-/// line endings of the files at the same paths in [existing].
+/// Gives the text files in [folder] the line endings of the files at the
+/// same paths in [existing].
 ///
-/// A file that differs from the existing one in line endings only gets the
-/// bytes of the existing file. Other files get the line ending that most
-/// lines of the existing file have, see [detectLineEnding].
+/// A file that differs from the existing one in line endings only, when
+/// [toLf] gives the same for both, gets the bytes of the existing file.
+/// Other files get the line ending that most lines of the existing file
+/// have, see [detectLineEnding].
 void keepLineEndings(String folder, String existing) {
   final entities = Directory(folder)
       .listSync(recursive: true, followLinks: false);
@@ -224,9 +227,10 @@ void keepLineEndings(String folder, String existing) {
     if (isBinary(bytes) || isBinary(oldBytes)) {
       continue;
     }
-    final kept = sameBytes(toLf(oldBytes), bytes)
+    final lines = toLf(bytes);
+    final kept = sameBytes(toLf(oldBytes), lines)
         ? oldBytes
-        : _withLineEnding(bytes, detectLineEnding(oldBytes));
+        : _withLineEnding(lines, detectLineEnding(oldBytes));
     if (!sameBytes(kept, bytes)) {
       entity.writeAsBytesSync(kept);
     }

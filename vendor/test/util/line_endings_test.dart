@@ -186,6 +186,12 @@ void main() {
     check(file.readAsStringSync()).equals('a\r\ncafé\n\r');
     writeTextFile(file, utf8.encode('a\ncafé\n'));
     check(file.readAsStringSync()).equals('a\r\ncafé\n\r');
+
+    // The line endings of the text do not matter either.
+    writeTextFile(file, utf8.encode('a\r\ncafé\r\n'));
+    check(file.readAsStringSync()).equals('a\r\ncafé\n\r');
+    writeTextFile(file, utf8.encode('b\r\nc\n'));
+    check(file.readAsStringSync()).equals('b\nc\n');
   });
 
   test(
