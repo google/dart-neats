@@ -193,7 +193,10 @@ void main() {
     // The id of a tree is not that of a commit.
     final tree = await upstream.run(['rev-parse', 'HEAD^{tree}']);
     await check(fetch(ref: tree)).throws<VendorFailure>(
-      (it) => it.message.contains('Unable to fetch $tree'),
+      (it) => it.message.equals(
+        'Unable to fetch $tree from ${upstream.path}: it does not name a '
+        'commit.',
+      ),
     );
     await check(fetch(url: d.path('nowhere'))).throws<VendorFailure>(
       (it) =>
@@ -254,8 +257,41 @@ void main() {
       (it) => it
         ..exitCode.equals(ExitCode.data)
         ..message.startsWith(
-          'Unable to write the files of . in ${upstream.path} at $commit:',
+          'Unable to write the files of . in ${upstream.path} at $commit: '
+          '1 of 2 files are not at their paths, the first is .git/HEAD.',
         ),
+    );
+  });
+
+  test('fails when the repository of the source cannot be read', () async {
+    await fetch(ref: 'main');
+    // The tree of the commit is an empty file, as after a crash.
+    final tree = await upstream.run(['rev-parse', '$second^{tree}']);
+    final object = File(
+      p.join(
+        project.context.gitFolder('foo'),
+        '.git',
+        'objects',
+        tree.substring(0, 2),
+        tree.substring(2),
+      ),
+    );
+    check(object.existsSync()).isTrue();
+    // The files of objects are read-only.
+    await Process.run(Platform.isWindows ? 'attrib' : 'chmod', [
+      Platform.isWindows ? '-R' : 'u+w',
+      object.path,
+    ]);
+    object.writeAsBytesSync([]);
+
+    await check(fetch(ref: 'main', commit: second)).throws<VendorFailure>(
+      (it) => it
+        ..exitCode.equals(ExitCode.data)
+        ..message.startsWith(
+          'Unable to read commit $second of ${upstream.path} in '
+          '.dart_tool/vendor/git/foo:',
+        )
+        ..message.endsWith('Delete that folder to fetch the commit again.'),
     );
   });
 

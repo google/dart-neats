@@ -69,10 +69,10 @@ final class GitPackage {
   /// Throws if [folder] is not an empty folder.
   ///
   /// Throws [VendorFailure], with some of the files left in [folder], if a
-  /// file cannot be written under its name:
-  ///  * `git` does not allow the name, such as one with a `.git` segment,
-  ///  * the file system cannot hold the name, or has one file for the names
-  ///    of two files.
+  /// file cannot be written at its path:
+  ///  * `git` does not allow the path, such as one with a `.git` segment,
+  ///  * the file system cannot hold the path, or has one path for two, such
+  ///    as paths that differ in case.
   Future<void> exportTo(String folder) async {
     if (Directory(folder).listSync().isNotEmpty) {
       throw ArgumentError.value(folder, 'folder', 'Must be empty');
@@ -103,19 +103,26 @@ final class GitPackage {
         'Unable to write the files of $_description:\n${e.stderr.trim()}',
       );
     }
-    // `git` leaves out a file whose name it does not allow, and a file system
-    // can have one file for two names, such as names that differ in case.
-    final written = Directory(folder)
-        .listSync(recursive: true, followLinks: false)
-        .whereType<File>()
-        .length;
-    if (written != _files.length) {
+    // `git` leaves out a file whose path it does not allow, and a file
+    // system can have one path for two, such as paths that differ in case.
+    final written = {
+      for (final entity in Directory(
+        folder,
+      ).listSync(recursive: true, followLinks: false))
+        if (entity is File)
+          p.split(p.relative(entity.path, from: folder)).join('/'),
+    };
+    final missing = [
+      for (final path in _files.keys)
+        if (!written.contains(path)) path,
+    ];
+    if (missing.isNotEmpty) {
       throw VendorFailure(
         ExitCode.data,
-        'Unable to write the files of $_description: $written of '
-        '${_files.length} files were written. The names of the other files '
-        'are not allowed by git, or the file system takes them for the '
-        'names of files that were written.',
+        'Unable to write the files of $_description: ${missing.length} of '
+        '${_files.length} files are not at their paths, the first is '
+        '${missing.first}. Their paths are not allowed by git, or the file '
+        'system takes them for other paths.',
       );
     }
   }
@@ -150,6 +157,28 @@ Future<GitPackage> fetchGitPackage(
   await git.openRepository(repository.folder);
 
   final fetched = await _fetchCommit(ctx, repository, source, commit);
+  try {
+    return await _readPackage(repository, source, fetched);
+  } on GitException catch (e) {
+    throw VendorFailure(
+      ExitCode.data,
+      'Unable to read commit $fetched of ${source.url} in '
+      '.dart_tool/vendor/git/$name:\n'
+      '${e.stderr.trim()}\n'
+      'Delete that folder to fetch the commit again.',
+    );
+  }
+}
+
+/// Reads the package that [source] names from the commit [fetched] of
+/// [repository].
+///
+/// Throws [VendorFailure] if the commit has no folder [GitSource.path].
+Future<GitPackage> _readPackage(
+  _Repository repository,
+  GitSource source,
+  String fetched,
+) async {
   // The ref keeps the commit from being collected.
   await repository.run(['update-ref', '--no-deref', _packageRef, fetched]);
 
@@ -509,20 +538,24 @@ Future<String> _fetchCommit(
     }
     throw VendorFailure(
       ExitCode.unavailable,
-      'Unable to fetch $name from $url:\n${fetched.stderr.trim()}',
+      fetched.exitCode == 0
+          ? 'Unable to fetch $name from $url: it does not name a commit.'
+          : 'Unable to fetch $name from $url:\n${fetched.stderr.trim()}',
     );
   }
 
-  if (await repository.resolveCommit(commit) == null) {
-    // The commit is no longer in the history of the ref.
-    await repository.fetch(remote, [commit]);
+  // The commit may no longer be in the history of the ref.
+  final held = await repository.resolveCommit(commit);
+  if (held != null) {
+    return held;
   }
+  final fetchedCommit = await repository.fetch(remote, [commit]);
   final pinned = await repository.resolveCommit(commit);
   if (pinned == null) {
     throw VendorFailure(
       ExitCode.unavailable,
       'Unable to fetch commit $commit, which vendor.lock pins, from '
-      '$url.\n${fetched.stderr.trim()}',
+      '$url.\n${fetchedCommit.stderr.trim()}',
     );
   }
   return pinned;
