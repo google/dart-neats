@@ -335,8 +335,7 @@ void _checkIncluded(
   if (included.isNotEmpty) {
     throw VendorFailure(
       ExitCode.data,
-      'Package ${dependency.package} has entries that are not files, which '
-      'cannot be vendored:\n'
+      'Package ${dependency.package} has entries that cannot be vendored:\n'
       '${included.join()}'
       'Leave them out with `include` in vendor.yaml.',
     );
