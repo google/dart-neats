@@ -17,6 +17,7 @@ import 'dart:typed_data' show Uint8List;
 
 import 'package:path/path.dart' as p;
 
+import '../context.dart';
 import 'exceptions.dart';
 import 'process.dart';
 
@@ -88,6 +89,16 @@ const _attributes =
 final class Git {
   final Map<String, String> _local;
   final Map<String, String> _remote;
+
+  /// Creates the runner for the commands of [ctx].
+  ///
+  /// The file that `git` reads in place of the configuration of the user is
+  /// `.dart_tool/vendor/gitconfig` in the root package.
+  Git.forContext(VendorContext ctx)
+    : this(
+        ctx.environment,
+        emptyFile: ctx.resolve('.dart_tool/vendor/gitconfig'),
+      );
 
   /// Creates a runner for a user with the variables [environment].
   ///

@@ -12,71 +12,188 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'dart:io' show FileSystemEntity;
+import 'dart:convert' show utf8;
+import 'dart:io' show Directory, File, FileSystemEntity;
 
 import 'package:path/path.dart' as p;
 
 import '../context.dart';
-import '../store/git_repository.dart';
+import '../model/config.dart' show GitSource;
 import '../util/exceptions.dart';
+import '../util/git.dart';
+import '../util/process.dart' show ProcessOutput;
 import 'model.dart';
 
 final _commitId = RegExp(r'^[0-9a-f]{7,40}$');
 
-/// Reads the package in the folder [path] of [commit].
+/// A package in a commit of a git repository.
+final class GitPackage {
+  /// Id of the commit, in full.
+  final String commit;
+
+  /// The entries of the package that cannot be vendored:
+  ///  * a symbolic link to a folder,
+  ///  * a symbolic link to a path outside the repository,
+  ///  * a symbolic link to a path that is not in the commit,
+  ///  * a symbolic link that leads through more than [_maxLinks] links,
+  ///  * a file or symbolic link whose path, or the path it leads to, is not
+  ///    UTF-8 or has the character U+FFFD, which stands for bytes that are
+  ///    not UTF-8,
+  ///  * a submodule.
+  final List<UnsupportedEntry> unsupportedEntries;
+
+  final _Repository _repository;
+
+  /// The files of the package: the id of the contents of each file, by the
+  /// path of the file relative to the package.
+  final Map<String, String> _files;
+
+  /// Says what the package is in messages.
+  final String _description;
+
+  GitPackage._(
+    this.commit,
+    this.unsupportedEntries,
+    this._repository,
+    this._files,
+    this._description,
+  );
+
+  /// Writes the files of the package into [folder], an empty folder.
+  ///
+  /// Every file has the bytes that it has in the commit. A symbolic link that
+  /// leads to a file of the commit is written as that file, the way
+  /// `dart pub publish` does when it creates an archive. Nothing is written
+  /// for [unsupportedEntries].
+  ///
+  /// Throws if [folder] is not an empty folder.
+  ///
+  /// Throws [VendorFailure], with some of the files left in [folder], if a
+  /// file cannot be written under its name:
+  ///  * `git` does not allow the name, such as one with a `.git` segment,
+  ///  * the file system cannot hold the name, or has one file for the names
+  ///    of two files.
+  Future<void> exportTo(String folder) async {
+    if (Directory(folder).listSync().isNotEmpty) {
+      throw ArgumentError.value(folder, 'folder', 'Must be empty');
+    }
+    try {
+      // The index gets every file as a regular file, also one that a link
+      // leads to: nothing depends on how `git` writes a link.
+      await _repository.run(['read-tree', '--empty']);
+      await _repository.run(
+        ['update-index', '-z', '--index-info'],
+        stdin: utf8.encode(
+          [
+            for (final MapEntry(key: path, value: id) in _files.entries)
+              '100644 $id\t$path\x00',
+          ].join(),
+        ),
+      );
+      await _repository.run([
+        '--work-tree=${gitPath(folder)}',
+        'checkout-index',
+        '--all',
+        '--force',
+        '--prefix=${gitPath(folder)}/',
+      ]);
+    } on GitException catch (e) {
+      throw VendorFailure(
+        ExitCode.data,
+        'Unable to write the files of $_description:\n${e.stderr.trim()}',
+      );
+    }
+    // `git` leaves out a file whose name it does not allow, and a file system
+    // can have one file for two names, such as names that differ in case.
+    final written = Directory(folder)
+        .listSync(recursive: true, followLinks: false)
+        .whereType<File>()
+        .length;
+    if (written != _files.length) {
+      throw VendorFailure(
+        ExitCode.data,
+        'Unable to write the files of $_description: $written of '
+        '${_files.length} files were written. The names of the other files '
+        'are not allowed by git, or the file system takes them for the '
+        'names of files that were written.',
+      );
+    }
+  }
+}
+
+/// Fetches the package that [source] names for the vendored folder [name].
 ///
-/// A symbolic link in the package that leads to a file of [commit] is replaced
-/// by that file, the way `dart pub publish` does when it creates an archive.
-/// The file may be outside of [path]. Links are followed the way a file system
-/// holding the files of [commit] would follow them.
+/// The commit is [commit] when given, and what [GitSource.ref] names now
+/// otherwise, the default branch without a ref. Commits are fetched into a
+/// repository in `.dart_tool/vendor/git/<name>/`, which is created when
+/// missing. Nothing is fetched when [commit] is given and the repository
+/// holds it.
 ///
-/// Returns the tree of the package, and the entries left in it that are not
-/// files:
-///  * a link to a folder,
-///  * a link to a path outside the repository,
-///  * a link to a path that is not in [commit],
-///  * a link that leads through more than [_maxLinks] links,
-///  * a link whose path, or the path it leads to, is not UTF-8 or has the
-///    character U+FFFD, which stands for bytes that are not UTF-8,
-///  * a submodule.
+/// `git fetch` runs with the configuration of the user, so that credential
+/// helpers, SSH setups and URL rewrites apply.
 ///
-/// Returns `null` if [commit] has no folder [path], which is normalized the
-/// way `dart pub` normalizes the `path` of a git dependency.
-Future<(TreeId, List<UnsupportedEntry>)?> readPackage(
-  GitRepository repository, {
-  required CommitId commit,
-  required String path,
+/// Symbolic links are followed the way a file system holding the files of
+/// the commit would follow them. A link may lead to a file outside of the
+/// folder of the package.
+///
+/// Throws [VendorFailure] if the commit cannot be fetched, or has no folder
+/// [GitSource.path], which is normalized the way `dart pub` normalizes the
+/// `path` of a git dependency.
+Future<GitPackage> fetchGitPackage(
+  VendorContext ctx,
+  String name,
+  GitSource source, {
+  String? commit,
 }) async {
+  final git = Git.forContext(ctx);
+  final repository = _Repository(git, ctx.gitFolder(name));
+  await git.openRepository(repository.folder);
+
+  final fetched = await _fetchCommit(ctx, repository, source, commit);
+  // The ref keeps the commit from being collected.
+  await repository.run(['update-ref', '--no-deref', _packageRef, fetched]);
+
   final trees = _Trees(repository);
   // The trees from the root of the repository down to the package.
-  final folders = [await repository.treeOf(commit)];
-  for (final name in p.posix.split(p.posix.normalize(path))) {
-    if (name == '.') {
+  final folders = [fetched];
+  for (final segment in p.posix.split(p.posix.normalize(source.path))) {
+    if (segment == '.') {
       continue;
     }
-    final entry = (await trees.list(folders.last))[name];
+    final entry = (await trees.list(folders.last))[segment];
     if (entry == null || !entry.isFolder) {
-      return null;
+      throw VendorFailure(
+        ExitCode.data,
+        'There is no folder ${source.path} in ${source.url} at $fetched.',
+      );
     }
-    folders.add(TreeId(entry.id));
+    folders.add(entry.id);
   }
 
   final files = <String, String>{};
   final unsupported = <UnsupportedEntry>[];
-  for (final entry in (await repository.entries(
-    folders.last,
-    recursive: true,
-  ))!) {
+  for (final entry in await repository.entries(folders.last, recursive: true)) {
+    // A path that is not UTF-8 was decoded with replacement characters, and
+    // is not the path of the entry.
+    final unreadable = entry.path.contains(_replacement);
+    if (entry.isFile && unreadable) {
+      unsupported.add(
+        UnsupportedEntry(
+          entry.path,
+          'file with a path that is not UTF-8 or has U+FFFD',
+        ),
+      );
+      continue;
+    }
     if (entry.isFile) {
+      files[entry.path] = entry.id;
       continue;
     }
     if (!entry.isLink) {
       unsupported.add(UnsupportedEntry(entry.path, 'submodule'));
       continue;
     }
-    // A path that is not UTF-8 was decoded with replacement characters, and
-    // is not the path of the link.
-    if (entry.path.contains(_replacement)) {
+    if (unreadable) {
       unsupported.add(
         UnsupportedEntry(
           entry.path,
@@ -103,13 +220,17 @@ Future<(TreeId, List<UnsupportedEntry>)?> readPackage(
     }
     unsupported.add(UnsupportedEntry(entry.path, reason));
   }
-  return (
-    files.isEmpty
-        ? folders.last
-        : await repository.withFiles(folders.last, files),
+  return GitPackage._(
+    fetched,
     unsupported,
+    repository,
+    files,
+    '${source.path} in ${source.url} at $fetched',
   );
 }
+
+/// Ref of the commit that the last package fetched into a repository is in.
+const _packageRef = 'refs/vendor/package';
 
 /// Number of symbolic links that are followed to find where a path leads,
 /// which is the limit of Linux.
@@ -154,13 +275,118 @@ final class _Unreadable extends _Target {
   const _Unreadable();
 }
 
+/// The repository that the commits of a git source are fetched into.
+///
+/// Trees and commits are named by their ids. A commit can be given where a
+/// tree is asked for, it stands for its tree.
+final class _Repository {
+  final Git _git;
+
+  /// Folder of the repository.
+  final String folder;
+
+  _Repository(this._git, this.folder);
+
+  /// Runs `git` with [arguments] in the repository and returns the text of
+  /// its standard output.
+  ///
+  /// Throws [GitException] when the exit code is not zero.
+  Future<String> run(List<String> arguments, {List<int>? stdin}) =>
+      _git.run(arguments, workingDirectory: folder, stdin: stdin);
+
+  /// Returns the id of the commit that [revision] names, or `null` if there
+  /// is no such commit.
+  ///
+  /// The [revision] is the name of a ref, the id of a commit that the
+  /// repository need not hold, or anything else `git` takes for a commit.
+  Future<String?> resolveCommit(String revision) async {
+    final result = await _git.tryRun([
+      'rev-parse',
+      '--verify',
+      '--quiet',
+      '--end-of-options',
+      '$revision^{commit}',
+    ], workingDirectory: folder);
+    return result.exitCode == 0 ? result.stdout.trim() : null;
+  }
+
+  /// Fetches [refspecs] from the repository at [url], with the configuration
+  /// of the user.
+  ///
+  /// A fetched ref that is not stored by its refspec is left in `FETCH_HEAD`.
+  /// Returns the outcome whatever the exit code, the caller decides what a
+  /// failure means.
+  Future<ProcessOutput> fetch(String url, List<String> refspecs) => _git.tryRun(
+    [
+      'fetch',
+      '--quiet',
+      '--no-tags',
+      '--force',
+      '--no-auto-maintenance',
+      '--',
+      url,
+      ...refspecs,
+    ],
+    workingDirectory: folder,
+    remote: true,
+  );
+
+  /// Lists the entries of [tree].
+  ///
+  /// With [recursive] the entries of folders are listed instead of the
+  /// folders.
+  Future<List<_Entry>> entries(String tree, {bool recursive = false}) async {
+    final output = await run([
+      'ls-tree',
+      '-z',
+      if (recursive) '-r',
+      '--end-of-options',
+      tree,
+    ]);
+    return [
+      // An entry is `<mode> <type> <id>\t<path>`.
+      for (final entry in output.split('\x00'))
+        if (entry.split('\t') case [final fields, ...final path])
+          if (fields.split(' ') case [final mode, _, final id])
+            _Entry(path: path.join('\t'), mode: mode, id: id),
+    ];
+  }
+
+  /// Returns the path that the symbolic link with the id [id] points to.
+  Future<String> readLink(String id) => run(['cat-file', 'blob', id]);
+}
+
+/// An entry of a tree.
+final class _Entry {
+  /// Path relative to the root of the tree, with `/` as separator.
+  final String path;
+
+  /// Mode of the entry, which tells what [id] names:
+  ///  * `100644` or `100755` -> a file,
+  ///  * `120000` -> a symbolic link, a file holding the path it points to,
+  ///  * `040000` -> a folder,
+  ///  * `160000` -> a submodule.
+  final String mode;
+
+  /// Id of the object holding the entry.
+  final String id;
+
+  _Entry({required this.path, required this.mode, required this.id});
+
+  bool get isFile => mode.startsWith('100');
+
+  bool get isLink => mode == '120000';
+
+  bool get isFolder => mode == '040000';
+}
+
 /// The trees of a commit, for following paths in it.
 final class _Trees {
-  final GitRepository _repository;
+  final _Repository _repository;
 
   /// The entries of the trees listed so far, by name. The key is the id of
   /// the tree.
-  final _listed = <TreeId, Map<String, TreeEntry>>{};
+  final _listed = <String, Map<String, _Entry>>{};
 
   /// The paths that the symbolic links read so far point to. The key is the
   /// id of the link.
@@ -169,15 +395,15 @@ final class _Trees {
   _Trees(this._repository);
 
   /// Lists the entries of [tree] by name.
-  Future<Map<String, TreeEntry>> list(TreeId tree) async => _listed[tree] ??= {
-    for (final entry in (await _repository.entries(tree))!) entry.path: entry,
+  Future<Map<String, _Entry>> list(String tree) async => _listed[tree] ??= {
+    for (final entry in await _repository.entries(tree)) entry.path: entry,
   };
 
   /// Follows [path] from the folder [from], the way a file system would.
   ///
   /// The folder is given as its trees, from the root of the repository down
   /// to the folder itself. Symbolic links are followed, [path] may name one.
-  Future<_Target> follow(List<TreeId> from, String path) async {
+  Future<_Target> follow(List<String> from, String path) async {
     final folders = [...from];
     // The names that are still to be followed, the next one last.
     final names = path.split('/').reversed.toList();
@@ -199,7 +425,7 @@ final class _Trees {
         return const _Missing();
       }
       if (entry.isFolder) {
-        folders.add(TreeId(entry.id));
+        folders.add(entry.id);
         continue;
       }
       if (entry.isLink) {
@@ -207,7 +433,7 @@ final class _Trees {
         if (links > _maxLinks) {
           return const _TooManyLinks();
         }
-        final target = _targets[entry.id] ??= await _repository.readBlob(
+        final target = _targets[entry.id] ??= await _repository.readLink(
           entry.id,
         );
         // A file system has nothing at the empty path.
@@ -231,37 +457,34 @@ final class _Trees {
   }
 }
 
-/// Fetches a commit of the git repository at [url] into [repository] and
-/// returns its id.
+/// Fetches a commit of the git repository that [source] names into
+/// [repository] and returns its id.
 ///
-/// The commit is what [ref] names now, or the default branch without [ref].
-/// When [commit] is given, that commit is fetched instead, and nothing is
-/// fetched if [repository] holds it already.
-///
-/// `git fetch` runs with the configuration of the user, so that credential
-/// helpers, SSH setups and URL rewrites apply.
+/// The commit is what [GitSource.ref] names now, or the default branch
+/// without a ref. When [commit] is given, that commit is fetched instead,
+/// and nothing is fetched if [repository] holds it already.
 ///
 /// Throws [VendorFailure] if the commit cannot be fetched.
-Future<CommitId> fetchGitCommit(
+Future<String> _fetchCommit(
   VendorContext ctx,
-  GitRepository repository,
-  String url, {
-  String? ref,
+  _Repository repository,
+  GitSource source,
   String? commit,
-}) async {
+) async {
+  final url = source.url;
   if (commit != null) {
     final held = await repository.resolveCommit(commit);
     if (held != null) {
       return held;
     }
   }
-  // A path is relative to the root package, not to the scratch repository.
+  // A path is relative to the root package, not to the repository.
   final remote =
       p.isRelative(url) &&
           FileSystemEntity.isDirectorySync(p.join(ctx.root, url))
       ? p.normalize(p.join(ctx.root, url))
       : url;
-  final name = ref ?? 'HEAD';
+  final name = source.ref ?? 'HEAD';
 
   ctx.log('Fetching $name from $url');
   final fetched = await repository.fetch(remote, [name]);

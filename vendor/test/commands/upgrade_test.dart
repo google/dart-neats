@@ -16,7 +16,6 @@ import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 import 'package:vendor/src/model/result.dart';
-import 'package:vendor/src/store/git_repository.dart' show CommitId;
 
 import '../test_git_repository.dart';
 import '../test_project.dart';
@@ -164,7 +163,7 @@ vendored_dependencies:
 
   group('git', () {
     late TestGitRepository upstream;
-    late CommitId first;
+    late String first;
 
     setUp(() async {
       upstream = await TestGitRepository.create('upstream');

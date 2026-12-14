@@ -28,12 +28,14 @@ final class Upstream({
   /// The `pubspec.yaml` of the package.
   required final Pubspec pubspec,
 
-  /// The entries of [tree] that are not files, such as symbolic links and
-  /// submodules. These cannot be vendored.
+  /// The entries of the package that are not in [tree]: they are not files,
+  /// such as symbolic links and submodules, or their path cannot be used.
+  /// These cannot be vendored.
   required final List<UnsupportedEntry> unsupportedEntries,
 });
 
-/// An entry of a package that is not a file, and cannot be vendored.
+/// An entry of a package that cannot be vendored: it is not a file, or its
+/// path cannot be used.
 final class UnsupportedEntry(
   /// Path relative to the package, with `/` as separator.
   final String path,

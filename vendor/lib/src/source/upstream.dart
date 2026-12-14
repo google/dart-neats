@@ -23,10 +23,12 @@ import '../model/lock.dart';
 import '../root_package.dart';
 import '../store/tree_store.dart';
 import '../util/exceptions.dart';
+import 'git.dart';
 import 'hosted.dart';
 import 'model.dart';
 
-/// Stores the files of [package] from [source] in [store].
+/// Stores the files of [package] from [source] in [store], for the vendored
+/// folder [name].
 ///
 /// When [pin] is given, the files must be the ones that were pinned. Files
 /// that [store] holds already are not fetched again.
@@ -39,6 +41,7 @@ import 'model.dart';
 Future<Upstream> fetchUpstream(
   VendorContext ctx,
   TreeStore store, {
+  required String name,
   required String package,
   required Source source,
   LockedSource? pin,
@@ -52,7 +55,9 @@ Future<Upstream> fetchUpstream(
       pin is LockedHostedSource ? pin : null,
     ),
     GitSource() => await _fetchGit(
+      ctx,
       store,
+      name,
       source,
       pin is LockedGitSource ? pin : null,
     ),
@@ -90,19 +95,26 @@ Future<Upstream> fetchUpstream(
   );
 }
 
+/// Stores the files of the package that [source] names in the slot
+/// `upstream` of [store].
+///
+/// The commit and the folder of the package decide what the files are, so
+/// they are the key.
 Future<(TreeId, LockedSource, List<UnsupportedEntry>)> _fetchGit(
+  VendorContext ctx,
   TreeStore store,
+  String name,
   GitSource source,
   LockedGitSource? pin,
 ) async {
-  final package = await store.fetchGitPackage(
-    source.url,
-    ref: source.ref,
-    path: source.path,
-    commit: pin?.commit,
+  final package = await fetchGitPackage(ctx, name, source, commit: pin?.commit);
+  final tree = await store.cachedTree(
+    'upstream',
+    key: {'source': 'git', 'commit': package.commit, 'path': source.path},
+    build: package.exportTo,
   );
   return (
-    package.tree,
+    tree,
     pin ??
         LockedGitSource(
           source.url,
@@ -122,7 +134,8 @@ Future<(TreeId, LockedSource, List<UnsupportedEntry>)> _fetchHosted(
   LockedHostedSource? pin,
 ) async {
   final (tree, locked) = await _fetchArchive(ctx, store, package, source, pin);
-  return (tree, locked, await store.unsupportedEntries(tree));
+  // An archive is extracted to files and folders, or not at all.
+  return (tree, locked, const <UnsupportedEntry>[]);
 }
 
 /// Stores the files of the archive of [package] from [source] in the slot

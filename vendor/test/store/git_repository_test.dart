@@ -19,19 +19,20 @@ import 'package:checks/checks.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
+import 'package:vendor/src/context.dart';
 import 'package:vendor/src/store/git_repository.dart';
 import 'package:vendor/src/util/git.dart';
 
 import '../checks_ext.dart';
+import '../test_project.dart';
 
 void main() {
+  late VendorContext ctx;
   late GitRepository repository;
 
   setUp(() async {
-    repository = await GitRepository.open(
-      Git(Platform.environment, emptyFile: d.path('gitconfig')),
-      d.path('repo'),
-    );
+    ctx = (await TestProject.start()).context;
+    repository = await GitRepository.open(ctx, d.path('repo'));
   });
 
   test('open() creates the repository once', () async {
@@ -45,11 +46,8 @@ void main() {
         message: 'x',
       ),
     );
-    final again = await GitRepository.open(
-      Git(Platform.environment, emptyFile: d.path('gitconfig')),
-      d.path('repo'),
-    );
-    await check(again.resolveCommit('HEAD')).completes((it) => it.isNotNull());
+    final again = await GitRepository.open(ctx, d.path('repo'));
+    await check(again.readCommit('HEAD')).completes((it) => it.isNotNull());
   });
 
   test('importTree() ignores file modes', () async {
@@ -63,9 +61,8 @@ void main() {
   test('a repository that git cannot use is kept and fails', () async {
     // The folder is inside the repository of the test, as that of a project.
     final folder = d.path('repo/.dart_tool/vendor/cache/foo');
-    final git = Git(Platform.environment, emptyFile: d.path('gitconfig'));
     await d.dir('empty').create();
-    final scratch = await GitRepository.open(git, folder);
+    final scratch = await GitRepository.open(ctx, folder);
     final commit = await scratch.commit(
       await scratch.importTree(d.path('empty')),
       message: 'x',
@@ -77,12 +74,13 @@ void main() {
     final head = File('$folder/.git/HEAD');
     final contents = head.readAsStringSync();
     head.writeAsStringSync('');
-    final damaged = await GitRepository.open(git, folder);
+    final damaged = await GitRepository.open(ctx, folder);
     await check(damaged.importTree(d.path('empty'))).throws<GitException>();
 
     head.writeAsStringSync(contents);
-    await check(scratch.resolveCommit('refs/vendor/base'))
-        .completes((it) => it.equals(commit));
+    await check(scratch.readCommit('refs/vendor/base')).completes(
+      (it) => it.isNotNull().has((c) => c.commit, 'commit').equals(commit),
+    );
   });
 
   test('open() deletes the lock files of a command that was killed', () async {
@@ -94,10 +92,7 @@ void main() {
       File(d.path('repo/.git/$lock')).writeAsStringSync('');
     }
 
-    final again = await GitRepository.open(
-      Git(Platform.environment, emptyFile: d.path('gitconfig')),
-      d.path('repo'),
-    );
+    final again = await GitRepository.open(ctx, d.path('repo'));
     await check(again.importTree(d.path('in')))
         .completes((it) => it.equals(tree));
     await again.updateRef('refs/vendor/base', commit);
@@ -175,84 +170,6 @@ void main() {
     check(Directory(d.path('out')).listSync()).isEmpty();
   });
 
-  group('trees with symbolic links', () {
-    late Map<String, String> ids;
-    late TreeId tree;
-
-    setUp(() async {
-      await d.dir('in', [
-        d.file('a.txt', 'a\n'),
-        d.dir('sub', [d.file('b.txt', 'b\n')]),
-      ]).create();
-      final files = await repository.importTree(d.path('in'));
-      ids = {
-        for (final entry in (await repository.entries(files, recursive: true))!)
-          entry.path: entry.id,
-      };
-      // A link is a file holding the path it points to, with another mode.
-      final git = Git(Platform.environment, emptyFile: d.path('gitconfig'));
-      final link = await git.run(
-        ['hash-object', '-w', '--stdin'],
-        workingDirectory: d.path('repo'),
-        stdin: utf8.encode('sub/b.txt'),
-      );
-      final sub = (await git.run([
-        'rev-parse',
-        '$files:sub',
-      ], workingDirectory: d.path('repo'))).trim();
-      ids['link.txt'] = link.trim();
-      tree = TreeId(
-        (await git.run(
-          ['mktree'],
-          workingDirectory: d.path('repo'),
-          stdin: utf8.encode(
-            '100644 blob ${ids['a.txt']}\ta.txt\n'
-            '120000 blob ${ids['link.txt']}\tlink.txt\n'
-            '040000 tree $sub\tsub\n',
-          ),
-        )).trim(),
-      );
-    });
-
-    test('entries() lists a tree', () async {
-      check([
-        for (final entry in (await repository.entries(tree))!)
-          (entry.path, entry.isFile, entry.isLink, entry.isFolder),
-      ]).deepEquals([
-        ('a.txt', true, false, false),
-        ('link.txt', false, true, false),
-        ('sub', false, false, true),
-      ]);
-      check([
-        for (final entry in (await repository.entries(tree, recursive: true))!)
-          entry.path,
-      ]).deepEquals(['a.txt', 'link.txt', 'sub/b.txt']);
-      await check(repository.entries(TreeId('1' * 40)))
-          .completes((it) => it.isNull());
-      await check(repository.readBlob(ids['link.txt']!))
-          .completes((it) => it.equals('sub/b.txt'));
-    });
-
-    test('withFiles() puts files in a tree', () async {
-      final changed = await repository.withFiles(tree, {
-        'link.txt': ids['a.txt']!,
-        'new/c.txt': ids['sub/b.txt']!,
-      });
-      check({
-        for (final entry in (await repository.entries(
-          changed,
-          recursive: true,
-        ))!)
-          entry.path: (entry.id, entry.isFile),
-      }).deepEquals({
-        'a.txt': (ids['a.txt'], true),
-        'link.txt': (ids['a.txt'], true),
-        'new/c.txt': (ids['sub/b.txt'], true),
-        'sub/b.txt': (ids['sub/b.txt'], true),
-      });
-    });
-  });
-
   test('changes()', () async {
     await d.dir('a', [
       d.file('same.txt', 'same\n'),
@@ -296,59 +213,41 @@ void main() {
       (it) =>
           it.equals((commit: base, tree: tree, message: 'base\n\n{"a": 1}')),
     );
-    await check(repository.treeOf(child)).completes((it) => it.equals(tree));
+    await check(repository.readCommit(child.value)).completes(
+      (it) => it.equals((commit: child, tree: tree, message: 'child')),
+    );
     await check(repository.readCommit('refs/vendor/missing'))
         .completes((it) => it.isNull());
     await check(repository.history('refs/vendor/missing'))
         .completes((it) => it.isEmpty());
-    await check(repository.readFileString(tree, 'pubspec.yaml'))
-        .completes((it) => it.equals('name: a\n'));
     await check(repository.readFileBytes(tree, 'lib/a.dart'))
         .completes((it) => it.isNotNull().deepEquals(utf8.encode('// a\n')));
-    await check(repository.readFileString(tree, 'missing.txt'))
-        .completes((it) => it.isNull());
     await check(repository.readFileBytes(tree, 'missing.txt'))
         .completes((it) => it.isNull());
   });
 
   test('refs', () async {
     await d.dir('empty').create();
-    final commit = await repository.commit(
-      await repository.importTree(d.path('empty')),
-      message: 'x',
-    );
-    await check(repository.resolveCommit('refs/vendor/upstream'))
+    final tree = await repository.importTree(d.path('empty'));
+    final commit = await repository.commit(tree, message: 'x');
+    const ref = 'refs/vendor/upstream';
+    await check(repository.readCommit(ref)).completes((it) => it.isNull());
+    await repository.updateRef(ref, commit);
+    await check(
+      repository.readCommit(ref),
+    ).completes((it) => it.equals((commit: commit, tree: tree, message: 'x')));
+    await repository.deleteRef(ref);
+    await repository.deleteRef(ref);
+    await check(repository.readCommit(ref)).completes((it) => it.isNull());
+    await check(repository.readCommit('--version'))
         .completes((it) => it.isNull());
-    await repository.updateRef('refs/vendor/upstream', commit);
-    await check(repository.resolveCommit('refs/vendor/upstream'))
-        .completes((it) => it.equals(commit));
-    await repository.deleteRef('refs/vendor/upstream');
-    await repository.deleteRef('refs/vendor/upstream');
-    await check(repository.resolveCommit('refs/vendor/upstream'))
-        .completes((it) => it.isNull());
-    await check(repository.resolveCommit('--version'))
-        .completes((it) => it.isNull());
+    await check(repository.readCommit('1' * 40)).completes((it) => it.isNull());
   });
-
-  test(
-    'resolveCommit() returns the commit of an id, of commits only',
-    () async {
-      await d.dir('empty').create();
-      final tree = await repository.importTree(d.path('empty'));
-      final commit = await repository.commit(tree, message: 'x');
-      await check(repository.resolveCommit(commit.value))
-          .completes((it) => it.equals(commit));
-      await check(repository.resolveCommit(tree.value))
-          .completes((it) => it.isNull());
-      await check(repository.resolveCommit('1' * 40))
-          .completes((it) => it.isNull());
-    },
-  );
 
   test('does not read the configuration of the user', () async {
     // A configuration that requires signed commits, has failing hooks and
     // converts line endings, and variables pointing at another repository.
-    final other = await _openWithConfiguration('''
+    final other = await _openWithConfiguration(ctx, '''
 [commit]
   gpgSign = true
 [gpg]
@@ -381,13 +280,14 @@ void main() {
 
   test('failures carry the output of git', () async {
     await check(
-      repository.treeOf(
-        const CommitId('0000000000000000000000000000000000000000'),
+      repository.commit(
+        const TreeId('0000000000000000000000000000000000000000'),
+        message: 'x',
       ),
     ).throws<GitException>(
       (it) => it
         ..has((e) => e.exitCode, 'exitCode').not((it) => it.equals(0))
-        ..has((e) => e.toString(), 'toString()').contains('rev-parse'),
+        ..has((e) => e.toString(), 'toString()').contains('commit-tree'),
     );
   });
 
@@ -474,7 +374,7 @@ void main() {
     test(
       'diffs and merges do not read the configuration of the user',
       () async {
-        final other = await _openWithConfiguration('''
+        final other = await _openWithConfiguration(ctx, '''
 [core]
   abbrev = 4
 [diff]
@@ -550,18 +450,6 @@ void main() {
           (commit: second, tree: changed, subject: 'my-patch'),
         ]),
       );
-    });
-
-    test('parentTreeOf() returns the tree of the parent', () async {
-      final first = await repository.commit(base, message: 'base');
-      final second = await repository.commit(
-        changed,
-        parents: [first],
-        message: 'my-patch',
-      );
-      await check(repository.parentTreeOf(second))
-          .completes((it) => it.equals(base));
-      await check(repository.parentTreeOf(first)).throws<GitException>();
     });
 
     group('cherryPick()', () {
@@ -666,9 +554,13 @@ void main() {
   });
 }
 
-/// Opens a scratch repository in `other/` for a user with [configuration],
-/// failing hooks and variables that point `git` at another repository.
-Future<GitRepository> _openWithConfiguration(String configuration) async {
+/// Opens a scratch repository in `other/` for a user of the project of [ctx]
+/// with [configuration], failing hooks and variables that point `git` at
+/// another repository.
+Future<GitRepository> _openWithConfiguration(
+  VendorContext ctx,
+  String configuration,
+) async {
   await d.dir('home', [
     d.file('.gitconfig', configuration),
     d.file('order', 'removed.txt\n'),
@@ -685,21 +577,28 @@ Future<GitRepository> _openWithConfiguration(String configuration) async {
     ]);
   }
   return await GitRepository.open(
-    Git({
-      ...Platform.environment,
-      'HOME': d.path('home'),
-      'XDG_CONFIG_HOME': d.path('home'),
-      'GIT_CONFIG_GLOBAL': d.path('home/.gitconfig'),
-      'GIT_CONFIG_NOSYSTEM': '1',
-      'GIT_DIR': d.path('elsewhere/.git'),
-      'GIT_WORK_TREE': d.path('elsewhere'),
-      'GIT_INDEX_FILE': d.path('elsewhere/index'),
-      'GIT_QUARANTINE_PATH': d.path('elsewhere/quarantine'),
-      'GIT_DEFAULT_HASH': 'sha256',
-      'GIT_COMMITTER_NAME': 'Someone',
-      'GIT_DIFF_OPTS': '--unified=0',
-      'GIT_EXTERNAL_DIFF': 'false',
-    }, emptyFile: d.path('gitconfig')),
+    VendorContext(
+      root: ctx.root,
+      defaultHostedUrl: ctx.defaultHostedUrl,
+      client: ctx.client,
+      log: (_) {},
+      warning: (_) {},
+      environment: {
+        ...Platform.environment,
+        'HOME': d.path('home'),
+        'XDG_CONFIG_HOME': d.path('home'),
+        'GIT_CONFIG_GLOBAL': d.path('home/.gitconfig'),
+        'GIT_CONFIG_NOSYSTEM': '1',
+        'GIT_DIR': d.path('elsewhere/.git'),
+        'GIT_WORK_TREE': d.path('elsewhere'),
+        'GIT_INDEX_FILE': d.path('elsewhere/index'),
+        'GIT_QUARANTINE_PATH': d.path('elsewhere/quarantine'),
+        'GIT_DEFAULT_HASH': 'sha256',
+        'GIT_COMMITTER_NAME': 'Someone',
+        'GIT_DIFF_OPTS': '--unified=0',
+        'GIT_EXTERNAL_DIFF': 'false',
+      },
+    ),
     d.path('other'),
   );
 }

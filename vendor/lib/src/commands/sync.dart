@@ -191,6 +191,10 @@ Future<PackageChange> _removePackage(
   deletePatchFiles(ctx, name);
   project.saveLock(project.lock.withDependency(name, null));
   Directory(ctx.cacheFolder(name)).deleteSync(recursive: true);
+  final git = Directory(ctx.gitFolder(name));
+  if (git.existsSync()) {
+    git.deleteSync(recursive: true);
+  }
   return PackageRemoved(name);
 }
 

@@ -17,11 +17,7 @@ import 'dart:typed_data' show Uint8List;
 
 import '../context.dart';
 import '../model/result.dart' show FileChange;
-import '../source/git.dart';
-import '../source/model.dart' show UnsupportedEntry;
 import '../util/canonical_json.dart';
-import '../util/exceptions.dart';
-import '../util/git.dart';
 import 'git_repository.dart';
 
 export 'git_repository.dart' show TreeId;
@@ -42,16 +38,7 @@ final class TreeStore {
   /// Opens the store of the vendored package [name], creating it when
   /// missing.
   static Future<TreeStore> open(VendorContext ctx, String name) async =>
-      TreeStore._(
-        ctx,
-        await GitRepository.open(
-          Git(
-            ctx.environment,
-            emptyFile: ctx.resolve('.dart_tool/vendor/gitconfig'),
-          ),
-          ctx.cacheFolder(name),
-        ),
-      );
+      TreeStore._(ctx, await GitRepository.open(ctx, ctx.cacheFolder(name)));
 
   /// Stores the files in [folder] as a tree, byte for byte.
   Future<TreeId> importFolder(String folder) => _repository.importTree(folder);
@@ -66,18 +53,6 @@ final class TreeStore {
   /// The [path] is relative to the root of the tree, with `/` as separator.
   Future<Uint8List?> readFile(TreeId tree, String path) =>
       _repository.readFileBytes(tree, path);
-
-  /// Lists the entries of [tree] that are not files:
-  ///  * symbolic links,
-  ///  * submodules, which are folders holding a git repository.
-  Future<List<UnsupportedEntry>> unsupportedEntries(TreeId tree) async => [
-    for (final entry in (await _repository.entries(tree, recursive: true))!)
-      if (!entry.isFile)
-        UnsupportedEntry(
-          entry.path,
-          entry.isLink ? 'symbolic link' : 'submodule',
-        ),
-  ];
 
   /// Returns the tree that [slot] holds for [key], building it when missing.
   ///
@@ -224,43 +199,6 @@ final class TreeStore {
   Future<void> deleteStack(String name) async {
     await _repository.deleteRef(_ref('stack', name));
   }
-
-  /// Fetches the package in the folder [path] of a commit of the git
-  /// repository at [url].
-  ///
-  /// The commit is [commit] when given, which is not fetched again when the
-  /// store holds it. Otherwise it is the commit that [ref] names now, or the
-  /// default branch without [ref].
-  ///
-  /// A symbolic link in the package that leads to a file of the commit is
-  /// stored as that file. The package is kept until another one is fetched.
-  ///
-  /// Throws [VendorFailure] if the commit cannot be fetched, or has no folder
-  /// [path].
-  Future<GitPackage> fetchGitPackage(
-    String url, {
-    String? ref,
-    required String path,
-    String? commit,
-  }) async {
-    final fetched = await fetchGitCommit(
-      _ctx,
-      _repository,
-      url,
-      ref: ref,
-      commit: commit,
-    );
-    await _repository.updateRef(_gitPackageRef, fetched);
-    final package = await readPackage(_repository, commit: fetched, path: path);
-    if (package == null) {
-      throw VendorFailure(
-        ExitCode.data,
-        'There is no folder $path in $url at $fetched.',
-      );
-    }
-    final (tree, unsupportedEntries) = package;
-    return GitPackage(fetched.value, tree, unsupportedEntries);
-  }
 }
 
 /// A tree with a label.
@@ -291,22 +229,6 @@ final class MergeConflict extends MergeResult {
 
   MergeConflict(super.tree, this.files);
 }
-
-/// A package fetched from a git repository.
-final class GitPackage(
-  /// Id of the commit that the package is in.
-  final String commit,
-
-  /// Tree holding the files of the package.
-  final TreeId tree,
-
-  /// The entries of [tree] that are not files, and cannot be vendored.
-  final List<UnsupportedEntry> unsupportedEntries,
-);
-
-/// Ref of the commit that the last package fetched from a git repository is
-/// in.
-const _gitPackageRef = 'refs/vendor/git-package';
 
 final _name = RegExp(r'^[a-z0-9_-]+(/[a-z0-9_-]+)*$');
 

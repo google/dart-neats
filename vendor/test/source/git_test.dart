@@ -15,9 +15,11 @@
 import 'dart:io' show Directory, File, Platform, Process;
 
 import 'package:checks/checks.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
-import 'package:vendor/src/store/git_repository.dart';
+import 'package:vendor/src/context.dart';
+import 'package:vendor/src/model/config.dart';
 import 'package:vendor/src/source/git.dart';
 import 'package:vendor/src/util/exceptions.dart';
 import 'package:vendor/src/util/git.dart';
@@ -28,19 +30,14 @@ import '../test_project.dart';
 
 void main() {
   late TestProject project;
-  late GitRepository repository;
   late TestGitRepository upstream;
-  late CommitId first;
-  late CommitId second;
-  late CommitId feature;
+  late String first;
+  late String second;
+  late String feature;
 
   setUp(() async {
     project = await TestProject.start();
     await d.dir('app').create();
-    repository = await GitRepository.open(
-      Git(Platform.environment, emptyFile: d.path('gitconfig')),
-      d.path('scratch'),
-    );
     upstream = await TestGitRepository.create('upstream');
     first = await upstream.commit([d.file('a.txt', '1\n')], message: 'first');
     await upstream.run(['tag', 'v1']);
@@ -51,6 +48,57 @@ void main() {
     await upstream.run(['checkout', '--quiet', 'main']);
     second = await upstream.commit([d.file('a.txt', '2\n')], message: 'second');
   });
+
+  /// The context of the project for a user with [gitConfiguration] as the
+  /// file of their configuration of `git`.
+  VendorContext contextWith(String gitConfiguration) => VendorContext(
+    root: project.context.root,
+    defaultHostedUrl: project.context.defaultHostedUrl,
+    client: project.context.client,
+    environment: {
+      ...Platform.environment,
+      'GIT_CONFIG_GLOBAL': gitConfiguration,
+    },
+    log: (_) {},
+    warning: (_) {},
+  );
+
+  Future<GitPackage> fetchPackage({
+    String? ref,
+    String? commit,
+    String? url,
+    String path = '.',
+  }) => fetchGitPackage(
+    project.context,
+    'foo',
+    GitSource(url ?? upstream.path, ref: ref, path: path),
+    commit: commit,
+  );
+
+  /// Fetches a commit and returns its id.
+  Future<String> fetch({String? ref, String? commit, String? url}) async =>
+      (await fetchPackage(ref: ref, commit: commit, url: url)).commit;
+
+  /// Writes the files of [package] to the new folder [name] of the sandbox,
+  /// and returns the contents of the files by path.
+  Future<Map<String, String>> export(
+    GitPackage package, [
+    String name = 'out',
+  ]) async {
+    await d.dir(name).create();
+    await package.exportTo(d.path(name));
+    final files =
+        Directory(d.path(name))
+            .listSync(recursive: true, followLinks: false)
+            .whereType<File>()
+            .toList()
+          ..sort((a, b) => a.path.compareTo(b.path));
+    return {
+      for (final file in files)
+        p.split(p.relative(file.path, from: d.path(name))).join('/'): file
+            .readAsStringSync(),
+    };
+  }
 
   test('fetches with the configuration of the user, not their hooks', () async {
     // A hook that fails every change to a ref.
@@ -66,27 +114,14 @@ void main() {
 [url "${gitPath(upstream.path)}"]
   insteadOf = https://example.invalid/upstream
 ''').create();
-    const url = 'https://example.invalid/upstream';
-    final configured = await GitRepository.open(
-      Git({
-        ...Platform.environment,
-        'GIT_CONFIG_GLOBAL': d.path('gitconfig-user'),
-      }, emptyFile: d.path('gitconfig')),
-      d.path('scratch'),
+    final package = await fetchGitPackage(
+      contextWith(d.path('gitconfig-user')),
+      'foo',
+      const GitSource('https://example.invalid/upstream'),
     );
-    await check(fetchGitCommit(project.context, configured, url))
-        .completes((it) => it.equals(second));
+    check(package.commit).equals(second);
     await d.nothing('hooks/ran').validate();
   });
-
-  Future<CommitId> fetch({String? ref, CommitId? commit, String? url}) =>
-      fetchGitCommit(
-        project.context,
-        repository,
-        url ?? upstream.path,
-        ref: ref,
-        commit: commit?.value,
-      );
 
   test('fetches the default branch, a branch, a tag and a commit', () async {
     await check(fetch()).completes((it) => it.equals(second));
@@ -95,13 +130,20 @@ void main() {
     await check(fetch(ref: 'refs/heads/feature'))
         .completes((it) => it.equals(feature));
     await check(fetch(ref: 'v1')).completes((it) => it.equals(first));
-    await check(fetch(ref: first.value)).completes((it) => it.equals(first));
-    await check(fetch(ref: feature.value.substring(0, 10)))
+    await check(fetch(ref: first)).completes((it) => it.equals(first));
+    await check(fetch(ref: feature.substring(0, 10)))
         .completes((it) => it.equals(feature));
-    for (final commit in [first, second, feature]) {
-      await check(
-        repository.readFileBytes(await repository.treeOf(commit), 'a.txt'),
-      ).completes((it) => it.isNotNull());
+
+    // The commits are in a repository of the vendored folder.
+    await d.dir('app/.dart_tool/vendor/git/foo/.git').validate();
+    await d.nothing('app/.dart_tool/vendor/cache').validate();
+    for (final (commit, contents) in [
+      (first, '1\n'),
+      (second, '2\n'),
+      (feature, 'feature\n'),
+    ]) {
+      await check(export(await fetchPackage(commit: commit), 'out-$commit'))
+          .completes((it) => it.deepEquals({'a.txt': contents}));
     }
   });
 
@@ -124,20 +166,21 @@ void main() {
     final third = await upstream.commit([d.file('a.txt', '3\n')]);
     await check(fetch(ref: 'main', commit: second))
         .completes((it) => it.equals(second));
-    await check(repository.resolveCommit(third.value))
-        .completes((it) => it.equals(third));
     // The pin wins over what the ref names now.
     await check(fetch(ref: 'main', commit: first))
         .completes((it) => it.equals(first));
+    // The commit of the branch was fetched with it.
+    Directory(upstream.path).deleteSync(recursive: true);
+    await check(fetch(ref: 'main', commit: third))
+        .completes((it) => it.equals(third));
   });
 
   test('fails when the pinned commit is gone', () async {
-    await check(fetch(ref: 'main', commit: CommitId('1' * 40)))
-        .throws<VendorFailure>(
-          (it) => it.message.contains(
-            'Unable to fetch commit ${'1' * 40}, which vendor.lock pins',
-          ),
-        );
+    await check(fetch(ref: 'main', commit: '1' * 40)).throws<VendorFailure>(
+      (it) => it.message.contains(
+        'Unable to fetch commit ${'1' * 40}, which vendor.lock pins',
+      ),
+    );
   });
 
   test('fails for a ref or repository that does not exist', () async {
@@ -146,6 +189,11 @@ void main() {
     );
     await check(fetch(ref: 'abcdef1234')).throws<VendorFailure>(
       (it) => it.message.contains('Unable to fetch abcdef1234'),
+    );
+    // The id of a tree is not that of a commit.
+    final tree = await upstream.run(['rev-parse', 'HEAD^{tree}']);
+    await check(fetch(ref: tree)).throws<VendorFailure>(
+      (it) => it.message.contains('Unable to fetch $tree'),
     );
     await check(fetch(url: d.path('nowhere'))).throws<VendorFailure>(
       (it) =>
@@ -157,9 +205,61 @@ void main() {
     await check(fetch(url: '../upstream')).completes((it) => it.equals(second));
   });
 
-  group('readPackage()', () {
-    late CommitId commit;
+  test('exportTo() writes the bytes that the files have', () async {
+    // Attributes and a configuration that convert files when they are
+    // written, and leave these files as they are when they are committed.
+    final files = [
+      d.file('.gitattributes', 'lf.txt text eol=crlf\n*.id ident\n'),
+      d.file('lf.txt', 'one\ntwo\n'),
+      d.file('crlf.txt', 'one\r\ntwo\r\n'),
+      d.file('mixed.txt', 'one\r\ntwo\nthree\rfour\r\r\n'),
+      d.file('a.id', '\$Id\$\n'),
+      d.file('binary.dat', [0, 1, 2, 13, 10, 255]),
+    ];
+    await upstream.commit(files);
+    await d.file('gitconfig-user', '[core]\n  autocrlf = true\n').create();
 
+    final package = await fetchGitPackage(
+      contextWith(d.path('gitconfig-user')),
+      'foo',
+      GitSource(upstream.path),
+    );
+    await d.dir('out').create();
+    await package.exportTo(d.path('out'));
+    await d.dir('out', [...files, d.file('a.txt', '2\n')]).validate();
+
+    // The folder must be empty.
+    await check(package.exportTo(d.path('out'))).throws<ArgumentError>();
+  });
+
+  test('exportTo() fails when a file cannot be written', () async {
+    // A tree with a folder `.git`, which `git` does not create or write.
+    final file = await upstream.run(['rev-parse', 'HEAD:a.txt']);
+    final folder = await upstream.run([
+      'mktree',
+    ], stdin: '100644 blob $file\tHEAD\n');
+    final tree = await upstream.run(
+      ['mktree'],
+      stdin:
+          '100644 blob $file\ta.txt\n'
+          '040000 tree $folder\t.git\n',
+    );
+    final commit = await upstream.run(['commit-tree', tree, '-m', 'crafted']);
+    await upstream.run(['update-ref', 'refs/heads/crafted', commit]);
+
+    final package = await fetchPackage(ref: 'crafted');
+    check(package.commit).equals(commit);
+    check(package.unsupportedEntries).isEmpty();
+    await check(export(package)).throws<VendorFailure>(
+      (it) => it
+        ..exitCode.equals(ExitCode.data)
+        ..message.startsWith(
+          'Unable to write the files of . in ${upstream.path} at $commit:',
+        ),
+    );
+  });
+
+  group('the package', () {
     /// Commits a package in `pkgs/foo` with [links], which maps the path of
     /// a link in the package to the path it points to.
     Future<void> commitLinks(Map<String, String> links) async {
@@ -177,29 +277,23 @@ void main() {
       for (final MapEntry(key: path, value: target) in links.entries) {
         await upstream.stageLink('pkgs/foo/$path', target);
       }
-      commit = await upstream.commitStaged();
-      await fetch(ref: 'main');
+      await upstream.commitStaged();
     }
 
-    /// Reads the package and returns the contents of its files by path, and
-    /// the reasons of its unsupported entries by path.
+    /// Fetches the package in [path] of the branch `main`, and returns the
+    /// contents of its files by path, and the reasons of its unsupported
+    /// entries by path.
     Future<(Map<String, String>, Map<String, String>)> read({
       String path = 'pkgs/foo',
     }) async {
-      final (tree, unsupported) = (await readPackage(
-        repository,
-        commit: commit,
-        path: path,
-      ))!;
+      final package = await fetchPackage(ref: 'main', path: path);
+      final name = 'out-${Directory(d.sandbox).listSync().length}';
       return (
+        await export(package, name),
         {
-          for (final entry in (await repository.entries(
-            tree,
-            recursive: true,
-          ))!)
-            if (entry.isFile) entry.path: await repository.readBlob(entry.id),
+          for (final entry in package.unsupportedEntries)
+            entry.path: entry.reason,
         },
-        {for (final entry in unsupported) entry.path: entry.reason},
       );
     }
 
@@ -219,7 +313,7 @@ void main() {
         if (!Platform.isWindows) 'lib/line\nbreak.dart': 'foo.dart',
       });
 
-      final (files, links) = await read();
+      final (files, unsupported) = await read();
       check(files).deepEquals({
         'pubspec.yaml': 'name: foo\n',
         'LICENSE': 'license\n',
@@ -234,10 +328,14 @@ void main() {
         'lib/physical.txt': 'license\n',
         if (!Platform.isWindows) 'lib/line\nbreak.dart': '// foo\n',
       });
-      check(links).deepEquals({'lib/shared': 'symbolic link to a folder'});
+      check(unsupported)
+          .deepEquals({'lib/shared': 'symbolic link to a folder'});
     });
 
-    test('other links are left, with what they are', () async {
+    test('other entries are left, with what they are', () async {
+      await upstream.commit([
+        d.dir('pkgs/foo/lib', [d.file('file-\u{FFFD}.txt', 'x\n')]),
+      ]);
       await commitLinks({
         'lib/folder': 'src',
         'lib/here': '.',
@@ -262,17 +360,17 @@ void main() {
         '--cacheinfo',
         '160000,$first,pkgs/foo/lib/sub',
       ]);
-      commit = await upstream.commitStaged();
-      await fetch(ref: 'main');
+      await upstream.commitStaged();
 
       const folder = 'symbolic link to a folder';
       const outside = 'symbolic link to a path outside the repository';
       const missing = 'symbolic link to a path that is not in the repository';
       const tooMany = 'symbolic link through more than 40 links';
-      final (files, links) = await read();
-      check(files.keys)
-          .deepEquals(['lib/foo.dart', 'lib/src/a.dart', 'pubspec.yaml']);
-      check(links).deepEquals({
+      final package = await fetchPackage(ref: 'main', path: 'pkgs/foo');
+      check({
+        for (final entry in package.unsupportedEntries)
+          entry.path: entry.reason,
+      }).deepEquals({
         'lib/folder': folder,
         'lib/here': folder,
         'lib/root': folder,
@@ -290,9 +388,23 @@ void main() {
             'symbolic link to a path that is not UTF-8 or has U+FFFD',
         'lib/\u{FFFD}.dart':
             'symbolic link with a path that is not UTF-8 or has U+FFFD',
+        'lib/file-\u{FFFD}.txt':
+            'file with a path that is not UTF-8 or has U+FFFD',
         'lib/in_sub.dart': missing,
         'lib/sub': 'submodule',
       });
+
+      // Nothing is written for them.
+      await export(package);
+      await d.dir('out', [
+        d.file('pubspec.yaml', 'name: foo\n'),
+        d.dir('lib', [
+          d.file('foo.dart', '// foo\n'),
+          d.dir('src', [d.file('a.dart', '// a\n')]),
+        ]),
+      ]).validate();
+      check(Directory(d.path('out')).listSync(recursive: true)).length
+          .equals(5);
     });
 
     test('follows as many links as a file system does', () async {
@@ -300,10 +412,10 @@ void main() {
         'lib/1.dart': 'foo.dart',
         for (var i = 2; i <= 41; i++) 'lib/$i.dart': '${i - 1}.dart',
       });
-      final (files, links) = await read();
+      final (files, unsupported) = await read();
       check(files['lib/40.dart']).equals('// foo\n');
       check(
-        links,
+        unsupported,
       ).deepEquals({'lib/41.dart': 'symbolic link through more than 40 links'});
     });
 
@@ -323,8 +435,12 @@ void main() {
       ]) {
         await check(
           because: path,
-          readPackage(repository, commit: commit, path: path),
-        ).completes((it) => it.isNull());
+          fetchPackage(ref: 'main', path: path),
+        ).throws<VendorFailure>(
+          (it) => it.message.startsWith(
+            'There is no folder $path in ${upstream.path} at ',
+          ),
+        );
       }
     });
   });

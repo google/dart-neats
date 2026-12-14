@@ -158,8 +158,11 @@ int foo() => bar();
       d.dir('lib', [d.file('gitpkg.dart', 'int git() => 1;\n')]),
     ]);
     await project.runJson(['add', 'gitpkg', '--git-url', upstream.path]);
+    await d.dir('app/.dart_tool/vendor/git/gitpkg').validate();
 
     final result = await remove(['gitpkg']);
+    await d.nothing('app/.dart_tool/vendor/git/gitpkg').validate();
+    await d.nothing('app/.dart_tool/vendor/cache/gitpkg').validate();
     check(result.addedDependency).equals(
       'gitpkg:${jsonEncode({
         'git': {'url': upstream.path, 'path': '.'},

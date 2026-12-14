@@ -78,6 +78,10 @@ final class VendorContext {
   /// Absolute path of the folder holding the scratch repository for [name].
   String cacheFolder(String name) => resolve('.dart_tool/vendor/cache/$name');
 
+  /// Absolute path of the folder holding the repository that the commits of
+  /// the git source of [name] are fetched into.
+  String gitFolder(String name) => resolve('.dart_tool/vendor/git/$name');
+
   /// Waits until no other command runs in the root package, and makes other
   /// commands wait until the returned file is closed.
   ///

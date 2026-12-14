@@ -16,9 +16,9 @@ import 'dart:convert' show LineSplitter, utf8;
 import 'dart:io' show Directory;
 import 'dart:typed_data' show Uint8List;
 
+import '../context.dart';
 import '../model/result.dart' show FileChange, FileChangeKind;
 import '../util/git.dart';
-import '../util/process.dart' show ProcessOutput;
 
 /// The bytes of ASCII whitespace: tab, line feed, vertical tab, form feed,
 /// carriage return and space.
@@ -32,32 +32,8 @@ extension type const TreeId(String value) {}
 
 /// Id of a commit in a [GitRepository].
 ///
-/// A commit has one tree, which [GitRepository.treeOf] returns.
+/// A commit has one tree, which [GitRepository.readCommit] returns.
 extension type const CommitId(String value) {}
-
-/// An entry of a tree.
-final class TreeEntry {
-  /// Path relative to the root of the tree, with `/` as separator.
-  final String path;
-
-  /// Mode of the entry, which tells what [id] names:
-  ///  * `100644` or `100755` -> a file,
-  ///  * `120000` -> a symbolic link, the file holds the path it points to,
-  ///  * `040000` -> a folder,
-  ///  * `160000` -> a submodule.
-  final String mode;
-
-  /// Id of the object holding the entry.
-  final String id;
-
-  TreeEntry({required this.path, required this.mode, required this.id});
-
-  bool get isFile => mode.startsWith('100');
-
-  bool get isLink => mode == '120000';
-
-  bool get isFolder => mode == '040000';
-}
 
 /// A scratch repository holding the trees of one vendored package.
 ///
@@ -75,9 +51,10 @@ final class GitRepository {
 
   GitRepository._(this.git, this.folder);
 
-  /// Opens the repository in [folder], creating it when missing, see
-  /// [Git.openRepository].
-  static Future<GitRepository> open(Git git, String folder) async {
+  /// Opens the repository in [folder] for the commands of [ctx], creating it
+  /// when missing, see [Git.openRepository].
+  static Future<GitRepository> open(VendorContext ctx, String folder) async {
+    final git = Git.forContext(ctx);
     await git.openRepository(folder);
     return GitRepository._(git, folder);
   }
@@ -149,22 +126,6 @@ final class GitRepository {
     ], stdin: utf8.encode(message))).trim(),
   );
 
-  /// Returns the commit that [revision] names, or `null` if there is no such
-  /// commit.
-  ///
-  /// The [revision] is the name of a ref, the id of a commit that the
-  /// repository need not hold, or anything else `git` takes for a commit.
-  Future<CommitId?> resolveCommit(String revision) async {
-    final result = await git.tryRun([
-      'rev-parse',
-      '--verify',
-      '--quiet',
-      '--end-of-options',
-      '$revision^{commit}',
-    ], workingDirectory: folder);
-    return result.exitCode == 0 ? CommitId(result.stdout.trim()) : null;
-  }
-
   /// Reads the commit that [revision] names, or returns `null` if there is no
   /// such commit.
   Future<({CommitId commit, TreeId tree, String message})?> readCommit(
@@ -188,16 +149,6 @@ final class GitRepository {
     );
   }
 
-  /// Returns the tree of [commit].
-  Future<TreeId> treeOf(CommitId commit) async =>
-      TreeId((await _git(['rev-parse', '--verify', '$commit^{tree}'])).trim());
-
-  /// Returns the tree of the parent of [commit].
-  ///
-  /// Throws [GitException] if [commit] has no parent.
-  Future<TreeId> parentTreeOf(CommitId commit) async =>
-      TreeId((await _git(['rev-parse', '--verify', '$commit^^{tree}'])).trim());
-
   /// Makes [ref] point to [commit].
   Future<void> updateRef(String ref, CommitId commit) =>
       _git(['update-ref', '--no-deref', ref, commit.value]);
@@ -218,92 +169,6 @@ final class GitRepository {
     }
     return result.stdoutBytes;
   }
-
-  /// Returns the text of the file at [path] in [tree], or `null` if there is
-  /// no such file.
-  ///
-  /// The text is UTF-8, with U+FFFD in place of bytes that are not.
-  Future<String?> readFileString(TreeId tree, String path) async {
-    final bytes = await readFileBytes(tree, path);
-    if (bytes == null) {
-      return null;
-    }
-    return utf8.decode(bytes, allowMalformed: true);
-  }
-
-  /// Returns the contents of the file or symbolic link with the id [id].
-  ///
-  /// The contents of a symbolic link are the path it points to.
-  Future<String> readBlob(String id) => _git(['cat-file', 'blob', id]);
-
-  /// Lists the entries of [tree], or returns `null` if there is no such tree.
-  ///
-  /// With [recursive] the entries of folders are listed instead of the
-  /// folders.
-  Future<List<TreeEntry>?> entries(
-    TreeId tree, {
-    bool recursive = false,
-  }) async {
-    final result = await git.tryRun([
-      'ls-tree',
-      '-z',
-      if (recursive) '-r',
-      '--end-of-options',
-      tree.value,
-    ], workingDirectory: folder);
-    if (result.exitCode != 0) {
-      return null;
-    }
-    return [
-      // An entry is `<mode> <type> <id>\t<path>`.
-      for (final entry in result.stdout.split('\x00'))
-        if (entry.split('\t') case [final fields, ...final path])
-          if (fields.split(' ') case [final mode, _, final id])
-            TreeEntry(path: path.join('\t'), mode: mode, id: id),
-    ];
-  }
-
-  /// Returns [tree] with a file at each path in [files], which maps the path
-  /// to the id of the contents of the file.
-  ///
-  /// An entry that is at such a path already is replaced.
-  Future<TreeId> withFiles(TreeId tree, Map<String, String> files) async {
-    await _git(['read-tree', tree.value]);
-    await _git(
-      ['update-index', '-z', '--index-info'],
-      stdin: utf8.encode(
-        [
-          for (final MapEntry(key: path, value: id) in files.entries)
-            '100644 $id\t$path\x00',
-        ].join(),
-      ),
-    );
-    return await _writeTree();
-  }
-
-  /// Fetches [refspecs] from the repository at [url], with the configuration
-  /// of the user.
-  ///
-  /// A fetched ref that is not stored by its refspec is left in `FETCH_HEAD`.
-  /// Returns the outcome whatever the exit code, the caller decides what a
-  /// failure means.
-  ///
-  /// Nothing is collected afterwards: the trees of the command that is
-  /// running have no ref.
-  Future<ProcessOutput> fetch(String url, List<String> refspecs) => git.tryRun(
-    [
-      'fetch',
-      '--quiet',
-      '--no-tags',
-      '--force',
-      '--no-auto-maintenance',
-      '--',
-      url,
-      ...refspecs,
-    ],
-    workingDirectory: folder,
-    remote: true,
-  );
 
   /// Lists the commits from the first ancestor of [head] to [head] itself.
   ///

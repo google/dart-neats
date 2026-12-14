@@ -16,7 +16,6 @@ import 'dart:convert' show utf8;
 import 'dart:io' show Directory, Platform;
 
 import 'package:test_descriptor/test_descriptor.dart' as d;
-import 'package:vendor/src/store/git_repository.dart' show CommitId;
 import 'package:vendor/src/util/git.dart';
 
 /// A git repository in the sandbox to vendor packages from.
@@ -40,42 +39,38 @@ final class TestGitRepository {
   String get path => d.path(name);
 
   /// Runs `git` with [arguments] in the repository and returns its output.
-  Future<String> run(List<String> arguments) async =>
-      (await _git.run(arguments, workingDirectory: path)).trim();
+  ///
+  /// The text [stdin] is the standard input of `git`.
+  Future<String> run(List<String> arguments, {String stdin = ''}) async =>
+      (await _git.run(
+        arguments,
+        workingDirectory: path,
+        stdin: utf8.encode(stdin),
+      )).trim();
 
   /// Stages a symbolic link at [path] that points to [target].
   ///
   /// The link is not created in the working tree, so that this works on file
   /// systems without links. Commit it with [commitStaged].
   Future<void> stageLink(String path, String target) async {
-    final id = await _git.run(
-      ['hash-object', '-w', '--stdin'],
-      workingDirectory: this.path,
-      stdin: utf8.encode(target),
-    );
-    await run([
-      'update-index',
-      '--add',
-      '--cacheinfo',
-      '120000,${id.trim()},$path',
-    ]);
+    final id = await run(['hash-object', '-w', '--stdin'], stdin: target);
+    await run(['update-index', '--add', '--cacheinfo', '120000,$id,$path']);
   }
 
   /// Commits what is staged and returns the id of the commit.
-  Future<CommitId> commitStaged({String message = 'commit'}) async {
+  Future<String> commitStaged({String message = 'commit'}) async {
     await run(['commit', '--quiet', '--allow-empty', '--message', message]);
-    return CommitId(await run(['rev-parse', 'HEAD']));
+    return await run(['rev-parse', 'HEAD']);
   }
 
   /// Commits [files], added to the files of the previous commit, and returns
   /// the id of the commit.
-  Future<CommitId> commit(
+  Future<String> commit(
     List<d.Descriptor> files, {
     String message = 'commit',
   }) async {
     await d.dir(name, files).create();
     await run(['add', '--all']);
-    await run(['commit', '--quiet', '--allow-empty', '--message', message]);
-    return CommitId(await run(['rev-parse', 'HEAD']));
+    return await commitStaged(message: message);
   }
 }

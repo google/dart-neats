@@ -165,6 +165,7 @@ final class Project {
     final upstream = await fetchUpstream(
       ctx,
       store,
+      name: name,
       package: dependency.package,
       source: dependency.source,
       pin: pin,

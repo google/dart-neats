@@ -22,7 +22,6 @@ import 'package:vendor/src/model/config.dart';
 import 'package:vendor/src/model/lock.dart';
 import 'package:vendor/src/source/model.dart';
 import 'package:vendor/src/source/upstream.dart';
-import 'package:vendor/src/store/git_repository.dart' show CommitId;
 import 'package:vendor/src/store/tree_store.dart';
 import 'package:vendor/src/util/exceptions.dart';
 
@@ -55,6 +54,7 @@ void main() {
       fetchUpstream(
         project.context,
         store,
+        name: 'foo',
         package: 'foo',
         source: HostedSource(Version.parse(version), url: hostedUrl),
         pin: pin,
@@ -129,6 +129,7 @@ void main() {
       fetchUpstream(
         project.context,
         other,
+        name: 'other',
         package: 'foo',
         source: HostedSource(Version(1, 0, 0)),
         pin: first.source,
@@ -160,6 +161,7 @@ void main() {
       fetchUpstream(
         project.context,
         other,
+        name: 'other',
         package: 'foo',
         source: HostedSource(Version(1, 0, 0)),
         pin: pin,
@@ -173,6 +175,7 @@ void main() {
       fetchUpstream(
         project.context,
         other,
+        name: 'other',
         package: 'foo',
         source: HostedSource(Version(1, 0, 0)),
       ),
@@ -189,6 +192,7 @@ void main() {
     final pinned = await fetchUpstream(
       project.context,
       other,
+      name: 'other',
       package: 'foo',
       source: HostedSource(Version(1, 0, 0)),
       pin: pin,
@@ -212,6 +216,7 @@ void main() {
       fetchUpstream(
         project.context,
         other,
+        name: 'other',
         package: 'foo',
         source: HostedSource(Version(1, 0, 0)),
         pin: upstream.source,
@@ -234,7 +239,7 @@ void main() {
 
   group('git', () {
     late TestGitRepository upstream;
-    late CommitId commit;
+    late String commit;
 
     setUp(() async {
       upstream = await TestGitRepository.create('upstream');
@@ -252,6 +257,7 @@ void main() {
         fetchUpstream(
           project.context,
           store,
+          name: 'foo',
           package: 'foo',
           source: GitSource(upstream.path, ref: 'main', path: path),
           pin: pin,
@@ -261,7 +267,7 @@ void main() {
       final fetched = await fetchGit();
       final source = fetched.source as LockedGitSource;
       check((source.url, source.ref, source.path, source.commit))
-          .equals((upstream.path, 'main', 'pkgs/foo', commit.value));
+          .equals((upstream.path, 'main', 'pkgs/foo', commit));
       check(fetched.pubspec.name).equals('foo');
       await check(read(fetched.tree, 'lib/foo.dart'))
           .completes((it) => it.equals('// git\n'));
@@ -277,7 +283,7 @@ void main() {
 
       final pinned = await fetchGit(pin: fetched.source);
       check(pinned.tree).equals(fetched.tree);
-      check((pinned.source as LockedGitSource).commit).equals(commit.value);
+      check((pinned.source as LockedGitSource).commit).equals(commit);
 
       final unpinned = await fetchGit();
       check(unpinned.tree).not((it) => it.equals(fetched.tree));

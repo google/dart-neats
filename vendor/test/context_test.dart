@@ -38,6 +38,8 @@ void main() {
         .equals(p.join(app, 'lib', 'src', 'third_party', 'foo'));
     check(ctx.cacheFolder('foo'))
         .equals(p.join(app, '.dart_tool', 'vendor', 'cache', 'foo'));
+    check(ctx.gitFolder('foo'))
+        .equals(p.join(app, '.dart_tool', 'vendor', 'git', 'foo'));
   });
 
   test('withTempFolder() deletes the folder afterwards', () async {
