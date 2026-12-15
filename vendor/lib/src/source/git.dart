@@ -143,6 +143,9 @@ final class GitPackage {
 /// the commit would follow them. A link may lead to a file outside of the
 /// folder of the package.
 ///
+/// The repository only holds what was fetched. When `git` cannot read it, it
+/// is deleted and the commit is fetched again.
+///
 /// Throws [VendorFailure] if the commit cannot be fetched, or has no folder
 /// [GitSource.path], which is normalized the way `dart pub` normalizes the
 /// `path` of a git dependency.
@@ -152,22 +155,38 @@ Future<GitPackage> fetchGitPackage(
   GitSource source, {
   String? commit,
 }) async {
+  try {
+    return await _fetchPackage(ctx, name, source, commit);
+  } on GitException {
+    Directory(ctx.gitFolder(name)).deleteSync(recursive: true);
+  }
+  try {
+    return await _fetchPackage(ctx, name, source, commit);
+  } on GitException catch (e) {
+    throw VendorFailure(
+      ExitCode.data,
+      'Unable to read ${source.url} in .dart_tool/vendor/git/$name:\n'
+      '${e.stderr.trim()}',
+    );
+  }
+}
+
+/// Fetches the package that [source] names into the repository of [name],
+/// like [fetchGitPackage].
+///
+/// Throws [GitException] if `git` cannot read the repository.
+Future<GitPackage> _fetchPackage(
+  VendorContext ctx,
+  String name,
+  GitSource source,
+  String? commit,
+) async {
   final git = Git.forContext(ctx);
   final repository = _Repository(git, ctx.gitFolder(name));
   await git.openRepository(repository.folder);
 
   final fetched = await _fetchCommit(ctx, repository, source, commit);
-  try {
-    return await _readPackage(repository, source, fetched);
-  } on GitException catch (e) {
-    throw VendorFailure(
-      ExitCode.data,
-      'Unable to read commit $fetched of ${source.url} in '
-      '.dart_tool/vendor/git/$name:\n'
-      '${e.stderr.trim()}\n'
-      'Delete that folder to fetch the commit again.',
-    );
-  }
+  return await _readPackage(repository, source, fetched);
 }
 
 /// Reads the package that [source] names from the commit [fetched] of

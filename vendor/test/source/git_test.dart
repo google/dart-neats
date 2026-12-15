@@ -263,7 +263,7 @@ void main() {
     );
   });
 
-  test('fails when the repository of the source cannot be read', () async {
+  test('fetches again when the repository cannot be read', () async {
     await fetch(ref: 'main');
     // The tree of the commit is an empty file, as after a crash.
     final tree = await upstream.run(['rev-parse', '$second^{tree}']);
@@ -284,15 +284,10 @@ void main() {
     ]);
     object.writeAsBytesSync([]);
 
-    await check(fetch(ref: 'main', commit: second)).throws<VendorFailure>(
-      (it) => it
-        ..exitCode.equals(ExitCode.data)
-        ..message.startsWith(
-          'Unable to read commit $second of ${upstream.path} in '
-          '.dart_tool/vendor/git/foo:',
-        )
-        ..message.endsWith('Delete that folder to fetch the commit again.'),
-    );
+    final package = await fetchPackage(ref: 'main', commit: second);
+    check(package.commit).equals(second);
+    await check(export(package))
+        .completes((it) => it.deepEquals({'a.txt': '2\n'}));
   });
 
   group('the package', () {
