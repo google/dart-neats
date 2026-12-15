@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'dart:convert' show jsonEncode;
 import 'dart:typed_data' show Uint8List;
+
+import 'package:collection/collection.dart' show ListEquality;
 
 import 'context.dart';
 import 'model/lock.dart';
@@ -243,7 +244,7 @@ extension ProjectStacks on Project {
       _describeBase(locked, root.name),
     ];
     if (!builtFor.contains(stack.baseLabel) ||
-        jsonEncode(stack.slugs) != jsonEncode(locked.patches)) {
+        !const ListEquality<String>().equals(stack.slugs, locked.patches)) {
       return null;
     }
     for (final patch in stack.patches) {
