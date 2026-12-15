@@ -1,0 +1,75 @@
+# Based on tool/update-github-config.sh, with a matrix over operating systems,
+# a check of the example and of the code samples in the markdown files.
+name: vendor
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - '.github/workflows/pkg-vendor-override.yml'
+      - 'vendor/**'
+  pull_request:
+    paths:
+      - '.github/workflows/pkg-vendor-override.yml'
+      - 'vendor/**'
+  schedule:
+    - cron: "0 0 * * 0"
+
+defaults:
+  run:
+    working-directory: vendor/
+
+env:
+  PUB_ENVIRONMENT: bot.github
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+        sdk:
+          - stable
+          - dev
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b
+      with:
+        sdk: ${{ matrix.sdk }}
+    - id: install
+      name: Install dependencies
+      run: dart pub get
+    - name: Check formatting
+      run: dart format --output=none --set-exit-if-changed .
+      if: always() && steps.install.outcome == 'success'
+    - name: Analyze code
+      run: dart analyze --fatal-infos
+      if: always() && steps.install.outcome == 'success'
+    - name: Generate code
+      run: dart run build_runner build
+      if: always() && steps.install.outcome == 'success'
+    - name: Check that generated code is up to date
+      run: git diff --exit-code -- lib/
+      if: always() && steps.install.outcome == 'success'
+    - name: Run tests
+      run: dart test
+    - name: Verify the example against pub.dev
+      run: dart run vendor verify
+      working-directory: vendor/example/
+    - name: Analyze the example
+      run: dart analyze --fatal-infos
+      working-directory: vendor/example/
+  examples:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b
+    - name: Check the code samples in the markdown files
+      run: dart run snippets@ validate

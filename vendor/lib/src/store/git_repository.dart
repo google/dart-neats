@@ -1,0 +1,316 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import 'dart:convert' show LineSplitter, utf8;
+import 'dart:io' show Directory;
+import 'dart:typed_data' show Uint8List;
+
+import '../context.dart';
+import '../model/result.dart' show FileChange, FileChangeKind;
+import '../util/git.dart';
+
+/// The bytes of ASCII whitespace: tab, line feed, vertical tab, form feed,
+/// carriage return and space.
+const _asciiWhitespace = [0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20];
+
+/// Id of a tree in a [GitRepository].
+///
+/// A tree holds the files of a folder, as `git` stores them. Folders with
+/// equal files have the same tree.
+extension type const TreeId(String value) {}
+
+/// Id of a commit in a [GitRepository].
+///
+/// A commit has one tree, which [GitRepository.readCommit] returns.
+extension type const CommitId(String value) {}
+
+/// A scratch repository holding the trees of one vendored package.
+///
+/// Trees are moved between folders and the repository through the index,
+/// which every operation sets up first. The working tree of the repository is
+/// only used for merges.
+///
+/// Files are stored byte for byte, `git` converts no line endings. File modes
+/// are ignored: every file of a tree that is created here has mode `100644`.
+final class GitRepository {
+  final Git git;
+
+  /// Folder of the repository.
+  final String folder;
+
+  GitRepository._(this.git, this.folder);
+
+  /// Opens the repository in [folder] for the commands of [ctx], creating it
+  /// when missing, see [Git.openRepository].
+  static Future<GitRepository> open(VendorContext ctx, String folder) async {
+    final git = Git.forContext(ctx);
+    await git.openRepository(folder);
+    return GitRepository._(git, folder);
+  }
+
+  Future<String> _git(List<String> arguments, {List<int>? stdin}) =>
+      git.run(arguments, workingDirectory: folder, stdin: stdin);
+
+  /// Stores the index as a tree and returns its id.
+  ///
+  /// File modes are ignored: every file of the tree has mode `100644`,
+  /// whatever the folder or the patch it comes from says. Every tree that
+  /// is created in the repository is stored here.
+  Future<TreeId> _writeTree() async {
+    final entries = await _git(['ls-files', '--stage', '-z']);
+    // An entry is `<mode> <id> <stage>\t<path>`.
+    final executable = [
+      for (final entry in entries.split('\x00'))
+        if (entry.startsWith('100755 '))
+          '100644 ${entry.substring('100755 '.length)}\x00',
+    ];
+    if (executable.isNotEmpty) {
+      await _git([
+        'update-index',
+        '-z',
+        '--index-info',
+      ], stdin: utf8.encode(executable.join()));
+    }
+    return TreeId((await _git(['write-tree'])).trim());
+  }
+
+  /// Stores the files in [directory] as a tree and returns its id.
+  Future<TreeId> importTree(String directory) async {
+    await _git(['read-tree', '--empty']);
+    await _git([
+      '--work-tree=${gitPath(directory)}',
+      'add',
+      '--all',
+      '--force',
+      '.',
+    ]);
+    return await _writeTree();
+  }
+
+  /// Writes the files of [tree] into [directory], which is created.
+  Future<void> exportTree(TreeId tree, String directory) async {
+    Directory(directory).createSync(recursive: true);
+    await _git(['read-tree', tree.value]);
+    await _git([
+      '--work-tree=${gitPath(directory)}',
+      'checkout-index',
+      '--all',
+      '--force',
+      '--prefix=${gitPath(directory)}/',
+    ]);
+  }
+
+  /// Creates a commit of [tree] and returns its id.
+  ///
+  /// Equal arguments give the same commit id.
+  Future<CommitId> commit(
+    TreeId tree, {
+    List<CommitId> parents = const [],
+    required String message,
+  }) async => CommitId(
+    (await _git([
+      'commit-tree',
+      tree.value,
+      for (final parent in parents) ...['-p', parent.value],
+    ], stdin: utf8.encode(message))).trim(),
+  );
+
+  /// Reads the commit that [revision] names, or returns `null` if there is no
+  /// such commit.
+  Future<({CommitId commit, TreeId tree, String message})?> readCommit(
+    String revision,
+  ) async {
+    final result = await git.tryRun([
+      'log',
+      '--max-count=1',
+      '--format=%H%x00%T%x00%B',
+      '--end-of-options',
+      revision,
+    ], workingDirectory: folder);
+    if (result.exitCode != 0) {
+      return null;
+    }
+    final [commit, tree, message] = result.stdout.split('\x00');
+    return (
+      commit: CommitId(commit),
+      tree: TreeId(tree),
+      message: message.trim(),
+    );
+  }
+
+  /// Makes [ref] point to [commit].
+  Future<void> updateRef(String ref, CommitId commit) =>
+      _git(['update-ref', '--no-deref', ref, commit.value]);
+
+  /// Deletes [ref], if it exists.
+  Future<void> deleteRef(String ref) => _git(['update-ref', '-d', ref]);
+
+  /// Returns the bytes of the file at [path] in [tree], or `null` if there is
+  /// no such file.
+  Future<Uint8List?> readFileBytes(TreeId tree, String path) async {
+    final result = await git.tryRun([
+      'cat-file',
+      'blob',
+      '$tree:$path',
+    ], workingDirectory: folder);
+    if (result.exitCode != 0) {
+      return null;
+    }
+    return result.stdoutBytes;
+  }
+
+  /// Lists the commits from the first ancestor of [head] to [head] itself.
+  ///
+  /// The history must be linear. Returns an empty list if [head] does not
+  /// name a commit.
+  Future<List<({CommitId commit, TreeId tree, String subject})>> history(
+    String head,
+  ) async {
+    final result = await git.tryRun([
+      'log',
+      '--reverse',
+      '--format=%H%x09%T%x09%s',
+      '--end-of-options',
+      head,
+    ], workingDirectory: folder);
+    if (result.exitCode != 0) {
+      return const [];
+    }
+    return [
+      for (final line in const LineSplitter().convert(result.stdout))
+        if (line.split('\t') case [final commit, final tree, ...final subject])
+          (
+            commit: CommitId(commit),
+            tree: TreeId(tree),
+            subject: subject.join('\t'),
+          ),
+    ];
+  }
+
+  /// Returns the difference between the trees [from] and [to] as a patch.
+  ///
+  /// The patch is the output of `git diff` with full object ids, binary
+  /// patches and without rename detection. It is empty when the trees are
+  /// equal.
+  ///
+  /// The patch is bytes, not text: the lines of a file in it need not be
+  /// UTF-8.
+  Future<Uint8List> diff(TreeId from, TreeId to) => git.runBytes([
+    'diff',
+    '--binary',
+    '--full-index',
+    '--no-renames',
+    from.value,
+    to.value,
+  ], workingDirectory: folder);
+
+  /// Applies the patch [diff], bytes like [GitRepository.diff] returns, to
+  /// [tree] and returns the resulting tree, or `null` if the patch does not
+  /// apply exactly.
+  ///
+  /// A patch that is empty, or has nothing but ASCII whitespace, changes
+  /// nothing: the result is [tree].
+  ///
+  /// With [reverse] the patch is un-applied.
+  Future<TreeId?> apply(
+    TreeId tree,
+    List<int> diff, {
+    bool reverse = false,
+  }) async {
+    if (diff.every(_asciiWhitespace.contains)) {
+      return tree;
+    }
+    await _git(['read-tree', tree.value]);
+    final result = await git.tryRun(
+      ['apply', '--cached', if (reverse) '--reverse', '-'],
+      workingDirectory: folder,
+      stdin: diff,
+    );
+    if (result.exitCode != 0) {
+      return null;
+    }
+    return await _writeTree();
+  }
+
+  /// Applies the change that [commit] makes to its parent on top of the
+  /// commit [onto], with a three-way merge.
+  ///
+  /// Returns the resulting tree. When the merge has conflicts, `conflicts`
+  /// lists the files concerned and the tree holds them with conflict markers.
+  ///
+  /// This uses the working tree of the repository.
+  Future<({TreeId tree, List<String> conflicts})> cherryPick(
+    CommitId commit, {
+    required CommitId onto,
+  }) async {
+    // The index may hold the files of a folder. From an empty one, every
+    // file of [onto] is written to the working tree.
+    await _git(['read-tree', '--empty']);
+    await _git(['checkout', '--quiet', '--force', '--detach', onto.value]);
+    await _git(['clean', '--quiet', '--force', '-d', '-x']);
+    final arguments = [
+      'cherry-pick',
+      '--no-commit',
+      '--allow-empty',
+      commit.value,
+    ];
+    final result = await git.tryRun(arguments, workingDirectory: folder);
+    try {
+      var conflicts = const <String>[];
+      if (result.exitCode != 0) {
+        final unmerged = await _git([
+          'diff',
+          '--name-only',
+          '--diff-filter=U',
+          '-z',
+        ]);
+        conflicts = unmerged.split('\x00').where((f) => f.isNotEmpty).toList();
+        if (conflicts.isEmpty) {
+          throw GitException(
+            arguments,
+            result.exitCode,
+            result.stdout,
+            result.stderr,
+          );
+        }
+        await _git(['add', '--all', '--force', '.']);
+      }
+      return (tree: await _writeTree(), conflicts: conflicts);
+    } finally {
+      await _git(['reset', '--quiet', '--hard']);
+    }
+  }
+
+  /// Lists the files that differ between the trees [from] and [to].
+  Future<List<FileChange>> changes(TreeId from, TreeId to) async {
+    final output = await _git([
+      'diff-tree',
+      '-r',
+      '-z',
+      '--name-status',
+      '--no-renames',
+      from.value,
+      to.value,
+    ]);
+    final fields = output.split('\x00');
+    return [
+      for (var i = 0; i + 1 < fields.length; i += 2)
+        FileChange(fields[i + 1], switch (fields[i]) {
+          'A' => FileChangeKind.added,
+          'D' => FileChangeKind.deleted,
+          _ => FileChangeKind.modified,
+        }),
+    ];
+  }
+}

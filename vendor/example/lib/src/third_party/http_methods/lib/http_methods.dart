@@ -24,8 +24,10 @@ library http_methods;
 
 /// True, if the [method] given is an IANA registered HTTP method.
 ///
-/// This method does a case-insensitive comparison.
-bool isHttpMethod(String method) => httpMethods.contains(method.toUpperCase());
+/// This method does a case-insensitive comparison, and ignores whitespace
+/// around [method].
+bool isHttpMethod(String method) =>
+    httpMethods.contains(method.trim().toUpperCase());
 
 /// True, if the [method] given is specified in HTTP 1.1, and thus, MUST be
 /// supported by all HTTP servers.

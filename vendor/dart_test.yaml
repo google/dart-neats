@@ -1,0 +1,2 @@
+# The tests run `dart pub`, `dart format` and `git` many times.
+timeout: 4x
