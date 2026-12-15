@@ -42,8 +42,6 @@ final class HtmlTokenizer {
 
   /// Parses a tree with `package:html` and walks it, so misnested markup is
   /// handled as browsers do.
-  ///
-  /// Slowest, and superlinear on deep nesting.
   static const dom = HtmlTokenizer._(tokenizeDom, buildsTree: true);
 
   /// Feeds the tokens of [html] to [sink], then closes it.

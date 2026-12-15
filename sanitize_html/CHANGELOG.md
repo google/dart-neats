@@ -12,11 +12,21 @@ parameters:
  * `addLinkRel` sets the `rel` of each link to what the callback returns,
    replacing any `rel` the author wrote.
  * `rel` is kept only with link types that describe the link (`nofollow`,
-   `noopener`, `noreferrer`, `ugc`, `sponsored`, `external`, `help`); `name`,
-   `target`, `accesskey`, `tabindex`, `aria-describedby`, `aria-labelledby`,
-   `color`, `vspace`, `cellpadding`, `cellspacing`, `h7` and `h8` are no
-   longer kept; `img[loading]`, `<picture>`, `<source srcset>` and `<section>`
-   are.
+   `noopener`, `noreferrer`, `ugc`, `sponsored`, `external`, `help`).
+ * No longer kept:
+   * comments;
+   * the elements `h7` and `h8`;
+   * the attributes `accept`, `accept-charset`, `accesskey`, `action`,
+     `aria-describedby`, `aria-labelledby`, `cellpadding`, `cellspacing`,
+     `color`, `enctype`, `for`, `method`, `name`, `prompt`, `tabindex`,
+     `target`, `usemap` and `vspace`.
+ * Newly kept:
+   * `<section>` and `<input type="checkbox">`;
+   * the attributes `role` and `progress`, `loading` on `<img>` and
+     `data-metadata` on `<pre>`;
+   * by default, `id` with the `user-content-` prefix and `class` with
+     `markdown-*` tokens, the names `package:markdown` emits, and
+     `language-*` on `<code>`.
 
 New API:
  * `sanitizeHtml` takes `rules`, `rewriters` and `tokenizer`. The version 2

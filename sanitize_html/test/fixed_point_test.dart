@@ -125,8 +125,9 @@ const _atoms = [
 
 void main() {
   // `impliedEndTags` runs before the rules and honours scope boundaries the
-  // rules then unwrap, so one pass is not always a fixed point; two are.
-  test('two passes of sanitizeHtml reach a fixed point', () {
+  // rules then unwrap, so one pass is not always a fixed point. Two are for
+  // these soups; an input such as `<li><p><button><tr><li>` needs three.
+  test('repeated passes of sanitizeHtml reach a fixed point', () {
     final random = Random(2026);
     for (final (name, tokenizer, rules) in [
       ('streaming/gfm', HtmlTokenizer.streaming, RuleSet.gfm()),

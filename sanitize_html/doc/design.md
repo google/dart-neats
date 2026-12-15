@@ -71,7 +71,8 @@ safety means reviewing these.
 | `lib/src/rule_set.dart` | Which elements have rules and exemptions, how rule sets combine, that every name and grant is checked at construction. | A combination that widened a grant would bypass the checks. |
 | `lib/src/grant_assertions.dart` | What a checked `RuleSet()` refuses to allow. | This is the list that turns "the browser creates nothing extra" into "no script runs". |
 | `lib/src/rules/*` | The default allowlists: `gfm.dart`, `html.dart`, `link_types.dart`. | Policy data. No logic, but a wrong entry is a wrong default. |
-| `lib/src/sanitizer.dart` | That every token reaching the writer passed through the rules. | Trusted for *completeness* only; it writes nothing itself. |
+| `lib/src/sanitizer.dart`, `lib/src/sanitize_html.dart`, `HtmlRewriter.fuse` in `lib/src/html_rewriter.dart` | That every token reaching the writer passed through the rules. | Trusted for *completeness* only; they write nothing themselves. |
+| `lib/src/util/*` | Named ASCII code units (`$lt`, `$amp`, ...) and predicates, the space-separated-token splitter. | The writer, the URL policy and the rules are built from them. Pure functions, small enough to read in a minute. |
 
 Explicitly **not** trusted, by design:
 
@@ -84,11 +85,9 @@ Explicitly **not** trusted, by design:
 * `lib/src/rewriters/*` — the built-in `HtmlRewriter`s,
   `implied_end_tags.dart` included. They run before the sanitizer and so can
   only ever add things that the rules then filter.
-* `lib/src/html_rewriter.dart`, `lib/src/delegating_html_token_sink.dart` —
-  plumbing: the rewriter class and the forwarding base of rewriter sinks.
-* `lib/src/util/*` — named ASCII code units (`$lt`, `$amp`, ...) and
-  predicates, the space-separated-token splitter. Pure functions shared by
-  trusted and untrusted code; small enough to read in a minute.
+* `lib/src/html_rewriter.dart` apart from `fuse`,
+  `lib/src/delegating_html_token_sink.dart` — plumbing: the rewriter class
+  and the forwarding base of rewriter sinks.
 
 ## The promise, stated carefully
 
@@ -518,6 +517,14 @@ regression tests check that pathological inputs stay linear.
   before the rules and honours scope boundaries (`button`, `object`, `td`,
   ...) that the rules then unwrap, so in about 0.4 % of adversarial inputs a
   `<p>` or heading the browser would have closed stays nested; a second
-  pass closes it, and a third changes nothing. A second `impliedEndTags`
-  after the sanitizer fixes this at 10–18 % of total throughput; nesting is
-  not worth that. The invariant is: two passes reach a fixed point.
+  pass usually closes it, and an input such as `<li><p><button><tr><li>`
+  needs a third. A second `impliedEndTags` after the sanitizer costs 10–18 %
+  of total throughput; nesting is not worth that. Repeated passes reach a
+  fixed point, but no number of passes is promised.
+* Keeping content inside the element it is written into. Output assigned to
+  `innerHTML` stays inside its element. Output written into a page's HTML is
+  parsed with the page's open elements in scope, so an `<li>` in the content
+  closes an enclosing `<li>` of the page, even through a `<div>`, and table
+  parts join an enclosing table. Nothing is created that was not written and
+  no script runs; it is interference, and preventing it means modelling the
+  page around the content.

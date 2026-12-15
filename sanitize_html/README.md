@@ -114,13 +114,11 @@ prefix ids, drop class tokens or remove whole subtrees: `addLinkRel`,
 
 ## How it works, and what is trusted
 
-Most sanitizers try to recognize dangerous input, which means they must
-model every quirk of every HTML parser. This package instead only ever
-_produces_ output from a small, closed grammar in which text cannot become
-markup. An HTML parser only creates tags from a raw `<` in its data state;
-the writer never emits a raw `<`, always double-quotes attribute values with
-`"` escaped, and restricts tag and attribute names to a safe alphabet. That
-is the whole argument; it does not depend on how the input was parsed.
+Most sanitizers try to recognize dangerous input, and so must model every
+quirk of every HTML parser. This package only _writes_ output from a small
+grammar in which text cannot become markup: never a raw `<` in text,
+attribute values double-quoted with `"` escaped, names from a safe alphabet.
+How the input was parsed does not matter.
 
 ```mermaid
 flowchart LR
@@ -138,6 +136,12 @@ flowchart LR
 
 Everything between tokenizer and writer is an `HtmlRewriter`; `HtmlTokenizer`,
 `HtmlTokenSink` and `htmlWriter` are exported too, for custom pipelines.
+
+ * **Trusted**, where a bug can make output unsafe: the writer, the URL
+   policy, the rules and their checks, and the sanitizer that applies them.
+   [`doc/design.md`](doc/design.md) lists the files.
+ * **Untrusted**, where a bug can make output uglier but never unsafe: the
+   tokenizers and every rewriter before the sanitizer.
 
 [1]: https://github.com/gjtorikian/html-pipeline/blob/c99d76dbfe817598387c371af342e25abdccd363/lib/html_pipeline/sanitization_filter.rb
 [2]: https://pub.dev/packages/markdown
