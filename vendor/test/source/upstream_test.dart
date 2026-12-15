@@ -94,10 +94,11 @@ void main() {
     check(pinned.source.toJson()).deepEquals(first.source.toJson());
     check(project.server.requests).isEmpty();
 
-    // Without a pin the hash is looked up, the archive is not downloaded.
+    // Without a pin the archive is downloaded, to pin it.
     final unpinned = await fetch('1.0.0');
     check(unpinned.tree).equals(first.tree);
-    check(project.server.requests).deepEquals(['api/packages/foo']);
+    check(project.server.requests)
+        .deepEquals(['api/packages/foo', 'archives/foo-1.0.0.tar.gz']);
 
     // Another version replaces what is held.
     final other = await fetch('1.1.0');

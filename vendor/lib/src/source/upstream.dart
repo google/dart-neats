@@ -13,8 +13,8 @@
 // limitations under the License.
 
 import 'dart:convert' show utf8;
-import 'dart:typed_data' show Uint8List;
 
+import 'package:pub_semver/pub_semver.dart' show Version;
 import 'package:pubspec_parse/pubspec_parse.dart' show Pubspec;
 
 import '../context.dart';
@@ -108,9 +108,9 @@ Future<(TreeId, LockedSource, List<UnsupportedEntry>)> _fetchGit(
   LockedGitSource? pin,
 ) async {
   final package = await fetchGitPackage(ctx, name, source, commit: pin?.commit);
-  final tree = await store.cachedTree(
-    'upstream',
-    key: {'source': 'git', 'commit': package.commit, 'path': source.path},
+  final tree = await store.cachedGitPackageTree(
+    commit: package.commit,
+    path: source.path,
     build: package.exportTo,
   );
   return (
@@ -133,105 +133,136 @@ Future<(TreeId, LockedSource, List<UnsupportedEntry>)> _fetchHosted(
   HostedSource source,
   LockedHostedSource? pin,
 ) async {
-  final (tree, locked) = await _fetchArchive(ctx, store, package, source, pin);
+  final hostedUrl = source.url ?? ctx.defaultHostedUrl;
+  final (tree, locked) = pin == null
+      ? await _fetchArchive(ctx, store, package, source.version, hostedUrl)
+      : (await _fetchPinnedArchive(ctx, store, package, pin, hostedUrl), pin);
   // An archive is extracted to files and folders, or not at all.
   return (tree, locked, const <UnsupportedEntry>[]);
 }
 
-/// Stores the files of the archive of [package] from [source] in the slot
-/// `upstream` of [store], with the hash of the archive in the key.
+/// Downloads the archive of [package] [version] from [hostedUrl] and stores
+/// its files in the slot `upstream` of [store].
 ///
-/// The hash is known before the archive is downloaded when [pin] or the
-/// package repository has it. The archive is then only downloaded when the
-/// slot holds another one, and must have that hash.
-Future<(TreeId, LockedSource)> _fetchArchive(
+/// Returns the tree of the files and the source pinned to the archive.
+///
+/// Throws [VendorFailure] if the version does not exist, the archive is not
+/// the one that the package repository lists, or it cannot be extracted.
+Future<(TreeId, LockedHostedSource)> _fetchArchive(
   VendorContext ctx,
   TreeStore store,
   String package,
-  HostedSource source,
-  LockedHostedSource? pin,
+  Version version,
+  Uri hostedUrl,
 ) async {
-  final hostedUrl = source.url ?? ctx.defaultHostedUrl;
-  final version = source.version;
-
-  Map<String, Object?> key(String sha256) => {
-    'package': package,
-    'version': version.toString(),
-    'sha256': sha256,
-  };
-
-  Future<ListedVersion> list() async {
-    final listing = await listVersions(ctx, hostedUrl, package);
-    final listed = listing.versions[version];
-    if (listed == null) {
-      throw VendorFailure(
-        ExitCode.data,
-        'Package $package has no version $version on $hostedUrl.',
-      );
-    }
-    return listed;
+  final listed = await _listedVersion(ctx, hostedUrl, package, version);
+  ctx.log('Downloading $package $version from $hostedUrl');
+  final archive = await downloadArchive(ctx, listed.archiveUrl);
+  final sha256 = archiveSha256(archive);
+  if (listed.archiveSha256 case final expected? when expected != sha256) {
+    throw VendorFailure(
+      ExitCode.data,
+      'The archive of $package $version on $hostedUrl has sha256 $sha256, '
+      'but the repository lists $expected.',
+    );
   }
-
-  Future<Uint8List> download(ListedVersion listed) {
-    ctx.log('Downloading $package $version from $hostedUrl');
-    return downloadArchive(ctx, listed.archiveUrl);
-  }
-
-  Future<void> unpack(Uint8List archive, String folder) => unpackArchive(
+  final tree = await store.cachedArchiveTree(
     package: package,
     version: version,
-    archive: archive,
-    destination: folder,
+    sha256: sha256,
+    build: (folder) => unpackArchive(
+      package: package,
+      version: version,
+      archive: archive,
+      destination: folder,
+    ),
   );
+  return (tree, LockedHostedSource(version, url: hostedUrl, sha256: sha256));
+}
 
-  if (pin != null) {
-    final tree = await store.cachedTree(
-      'upstream',
-      key: key(pin.sha256),
-      build: (folder) async {
-        final archive = await download(await list());
-        final sha256 = archiveSha256(archive);
-        if (sha256 != pin.sha256) {
-          throw VendorFailure(
-            ExitCode.data,
-            'The archive of $package $version on $hostedUrl has sha256 '
-            '$sha256, but vendor.lock pins ${pin.sha256}.',
-          );
-        }
-        await unpack(archive, folder);
-      },
-    );
-    return (tree, pin);
-  }
-
-  final listed = await list();
-  final expected = listed.archiveSha256;
-  if (expected == null) {
-    // Only the archive tells its hash.
-    final archive = await download(listed);
+/// Returns the files of the archive that [pin] names, from the slot
+/// `upstream` of [store].
+///
+/// Nothing is requested when the slot holds them. Otherwise the archive is
+/// downloaded from [hostedUrl].
+///
+/// Throws [VendorFailure] if the version does not exist, the archive is not
+/// the pinned one, or it cannot be extracted.
+Future<TreeId> _fetchPinnedArchive(
+  VendorContext ctx,
+  TreeStore store,
+  String package,
+  LockedHostedSource pin,
+  Uri hostedUrl,
+) => store.cachedArchiveTree(
+  package: package,
+  version: pin.version,
+  sha256: pin.sha256,
+  build: (folder) async {
+    final version = pin.version;
+    final listed = await _listedVersion(ctx, hostedUrl, package, version);
+    ctx.log('Downloading $package $version from $hostedUrl');
+    final archive = await downloadArchive(ctx, listed.archiveUrl);
     final sha256 = archiveSha256(archive);
-    final tree = await store.cachedTree(
-      'upstream',
-      key: key(sha256),
-      build: (folder) => unpack(archive, folder),
+    if (sha256 != pin.sha256) {
+      throw VendorFailure(
+        ExitCode.data,
+        'The archive of $package $version on $hostedUrl has sha256 $sha256, '
+        'but vendor.lock pins ${pin.sha256}.',
+      );
+    }
+    await unpackArchive(
+      package: package,
+      version: version,
+      archive: archive,
+      destination: folder,
     );
-    return (tree, LockedHostedSource(version, url: hostedUrl, sha256: sha256));
-  }
-  final tree = await store.cachedTree(
+  },
+);
+
+/// The slot `upstream` of a store, which holds the files of the package as
+/// they were fetched.
+extension on TreeStore {
+  /// Returns the files of the archive of [package] [version] that has the
+  /// hash [sha256], which [build] writes when the slot holds other files.
+  Future<TreeId> cachedArchiveTree({
+    required String package,
+    required Version version,
+    required String sha256,
+    required Future<void> Function(String folder) build,
+  }) => cachedTree(
     'upstream',
-    key: key(expected),
-    build: (folder) async {
-      final archive = await download(listed);
-      final sha256 = archiveSha256(archive);
-      if (sha256 != expected) {
-        throw VendorFailure(
-          ExitCode.data,
-          'The archive of $package $version on $hostedUrl has sha256 '
-          '$sha256, but the repository lists $expected.',
-        );
-      }
-      await unpack(archive, folder);
-    },
+    key: {'package': package, 'version': version.toString(), 'sha256': sha256},
+    build: build,
   );
-  return (tree, LockedHostedSource(version, url: hostedUrl, sha256: expected));
+
+  /// Returns the files of the package in the folder [path] of the commit
+  /// [commit] of a git repository, which [build] writes when the slot holds
+  /// other files.
+  Future<TreeId> cachedGitPackageTree({
+    required String commit,
+    required String path,
+    required Future<void> Function(String folder) build,
+  }) => cachedTree(
+    'upstream',
+    key: {'source': 'git', 'commit': commit, 'path': path},
+    build: build,
+  );
+}
+
+/// Looks up [version] of [package] in the package repository at [hostedUrl].
+///
+/// Throws [VendorFailure] if the package has no such version.
+Future<ListedVersion> _listedVersion(
+  VendorContext ctx,
+  Uri hostedUrl,
+  String package,
+  Version version,
+) async {
+  final listing = await listVersions(ctx, hostedUrl, package);
+  return listing.versions[version] ??
+      (throw VendorFailure(
+        ExitCode.data,
+        'Package $package has no version $version on $hostedUrl.',
+      ));
 }
