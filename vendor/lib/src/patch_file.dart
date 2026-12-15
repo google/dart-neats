@@ -82,8 +82,8 @@ final class PatchFile {
   /// Applies this patch to [tree] in [store] and returns the resulting tree,
   /// or `null` if the patch cannot be used:
   ///  * it does not apply exactly,
-  ///  * it gives a text file with a CR before a line end, no tree that a
-  ///    vendored folder is compared with has such a file.
+  ///  * it gives a text file with a CR before a line end, which no vendored
+  ///    folder is equal to: the text files of a folder are read with [toLf].
   Future<TreeId?> applyTo(TreeStore store, TreeId tree) async {
     final result = await store.apply(tree, diff);
     if (result == null || await _givesCr(store, tree, result)) {
@@ -102,19 +102,34 @@ final class PatchFile {
     return result;
   }
 
-  /// Whether a file that this patch changed is a text file with a CR before
-  /// a line end.
+  /// Whether applying or un-applying this patch gave a text file with a CR
+  /// before a line end.
   ///
-  /// The tree [result] is what applying or un-applying this patch made of
-  /// [tree].
+  /// The tree [result] is what the patch made of [tree].
+  ///
+  /// Such a tree is equal to no vendored folder: the text files of a folder
+  /// are read with [toLf], so that it does not matter how a version control
+  /// system checks out their line endings. A text file that has a CR before a
+  /// line end in a tree differs from the file in the folder, whatever the
+  /// folder holds.
+  ///
+  /// Only the contents of a file that `git diff` took for binary can give
+  /// such a CR:
+  ///  * the lines of [diff] have none, [PatchFile.parse] reads them with
+  ///    [toLf],
+  ///  * the contents of a binary file are encoded after a line
+  ///    `GIT binary patch`, and can decode to a text file with any bytes.
+  ///
+  /// A patch that was made from two trees of a store never gives one. A patch
+  /// file that was edited, or written by another program, can.
   Future<bool> _givesCr(TreeStore store, TreeId tree, TreeId result) async {
-    // The lines of the diff have no CR, only the encoded contents of a binary
-    // file can give one.
+    // Without encoded contents the patch cannot give a CR.
     if (!linesOf(diff).any(_isBinaryHeader)) {
       return false;
     }
     for (final change in await store.changes(tree, result)) {
       final bytes = await store.readFile(result, change.path);
+      // The patch deleted the file.
       if (bytes == null) {
         continue;
       }
