@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import 'dart:convert' show utf8;
-import 'dart:io' show Directory, File, IOException, Platform;
+import 'dart:io' show Directory, File, IOException;
 
 import 'package:checked_yaml/checked_yaml.dart' show ParsedYamlException;
 import 'package:glob/glob.dart' show Glob;
@@ -33,6 +33,7 @@ import 'store/tree_store.dart';
 import 'util/canonical_json.dart';
 import 'util/exceptions.dart';
 import 'util/line_endings.dart';
+import 'util/sdk_version.dart';
 import 'version.dart';
 
 /// A root package with its `vendor.yaml` and `vendor.lock`.
@@ -179,7 +180,7 @@ final class Project {
       // as the SDK and with it `dart format` are the same.
       key: {
         'vendor': packageVersion,
-        'sdk': Platform.version,
+        'sdk': sdkVersion.toString(),
         'upstream': upstream.tree,
         'name': name,
         'package': dependency.package,
