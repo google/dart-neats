@@ -50,6 +50,9 @@ final class _StreamingTokenizer {
   /// Whether the tag most recently parsed by [_attributes] ended with `/>`.
   bool _selfClosing = false;
 
+  /// The last answer of [_indexOfCommentEnd], or -1.
+  int _commentEnd = -1;
+
   _StreamingTokenizer(this._html, this._sink) : _len = _html.length;
 
   void _run() {
@@ -322,8 +325,7 @@ final class _StreamingTokenizer {
         if (_html.startsWith('>', _pos)) {
           _pos++;
         } else {
-          final close = _html.indexOf('-->', _pos);
-          escapedUntil = close < 0 ? _len : close;
+          escapedUntil = _indexOfCommentEnd();
         }
       } else if (escaped && !doubleEscaped && _matchesTagName('script')) {
         doubleEscaped = true;
@@ -357,6 +359,19 @@ final class _StreamingTokenizer {
     while (_pos < _len && isHtmlWhitespace(_html.codeUnitAt(_pos))) {
       _pos++;
     }
+  }
+
+  /// The index of the next `-->` at or after `_pos`, or `_len`.
+  ///
+  /// Remembers its last answer, which stays right until `_pos` passes it, so
+  /// that many `<script>` elements whose `<!--` is never closed do not each
+  /// search to the end of the input.
+  int _indexOfCommentEnd() {
+    if (_commentEnd < _pos) {
+      final index = _html.indexOf('-->', _pos);
+      _commentEnd = index < 0 ? _len : index;
+    }
+    return _commentEnd;
   }
 
   /// Advances past the next occurrence of [s], or to EOF.
