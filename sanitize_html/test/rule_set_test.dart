@@ -47,26 +47,23 @@ void main() {
       RuleSet({
         for (final t in ['plaintext', 'xmp', 'template']) t: ElementRule()
       });
-      // `allow` delegates the host's permissions.
-      expect(
-          () => RuleSet(const {}, exemptions: [
-                ElementPattern('iframe', match: {
-                  'src': AttributeRule.url(),
-                  'sandbox': AttributeRule.any(),
-                  'allow': AttributeRule.any(),
-                }),
-              ]),
-          throwsUnsupportedError);
-      // An iframe only as an exemption that matches sandbox.
+      // An iframe only as ElementPattern.iframe or ElementPattern.youtube.
       expect(() => RuleSet({'iframe': ElementRule()}), throwsUnsupportedError);
-      expect(
-          () => RuleSet(const {}, exemptions: [
-                ElementPattern('iframe', match: {'src': AttributeRule.url()}),
-              ]),
+      final handWritten = ElementPattern('iframe', match: {
+        'src': AttributeRule.url(),
+        'sandbox': AttributeRule.where((v) => v == ''),
+      });
+      expect(() => RuleSet(const {}, exemptions: [handWritten]),
           throwsUnsupportedError);
-      RuleSet(const {},
-          exemptions: [ElementPattern.iframe(where: (_) => true, sandbox: {})]);
-      RuleSet.unsafe({'iframe': ElementRule()}); // Does not throw.
+      RuleSet(const {}, exemptions: [
+        ElementPattern.iframe(where: (_) => true, sandbox: {}),
+        ElementPattern.youtube(),
+      ]);
+      // Does not throw, and can be added to a checked rule set.
+      RuleSet.gfm().union(RuleSet.unsafe(
+        {'iframe': ElementRule()},
+        exemptions: [handWritten],
+      ));
     });
 
     test('grant assertions refuse dangerous attributes', () {
@@ -403,13 +400,13 @@ void main() {
     });
 
     test('union keeps the exemptions of both, this rule set first', () {
-      final a = RuleSet(const {}, exemptions: [
+      final a = RuleSet.unsafe(const {}, exemptions: [
         ElementPattern('iframe', match: {
           'src': AttributeRule.url((u) => u.host == 'a.example'),
           'sandbox': AttributeRule.where((v) => v == 'allow-scripts'),
         }),
       ]);
-      final b = RuleSet(const {}, exemptions: [
+      final b = RuleSet.unsafe(const {}, exemptions: [
         ElementPattern('iframe', match: {
           'src': AttributeRule.url((u) => u.host == 'b.example'),
           'sandbox': AttributeRule.where((v) => v == ''),
@@ -429,7 +426,7 @@ void main() {
     });
 
     test('a rule in a union does not loosen a pattern', () {
-      final pattern = RuleSet(const {}, exemptions: [
+      final pattern = RuleSet.unsafe(const {}, exemptions: [
         ElementPattern('iframe', match: {
           'src': AttributeRule.url((u) => u.host == 'a.example'),
           'sandbox': AttributeRule.where((v) => v == 'allow-scripts'),
@@ -471,34 +468,155 @@ void main() {
       expect(sanitizeHtml('<b>x</b>', rules: rules), '<b>x</b>');
     });
 
-    test('ElementPattern.iframe keeps embeds from the given origin only', () {
+    test('ElementPattern.iframe without a hostname', () {
       String s(String html) => sanitizeHtml(
             html,
             rules: RuleSet.gfm().withExemptions([
               ElementPattern.iframe(
-                where: (src) =>
-                    src.host == 'www.youtube.com' &&
-                    src.path.startsWith('/embed/'),
+                where: (src) => src.host == 'maps.example',
+                sandbox: {'allow-scripts', 'allow-popups'},
+              ),
+            ]),
+          );
+      // Any subset of the tokens, in any order and case; only the listed
+      // attributes are kept.
+      expect(
+        s('<iframe src="http://maps.example/x" sandbox="Allow-Popups" '
+            'width="560" allow="camera" name="n" allowfullscreen></iframe>'),
+        '<iframe src="http://maps.example/x" sandbox="Allow-Popups" '
+        'width="560" allowfullscreen=""></iframe>',
+      );
+      expect(s('<iframe src="//maps.example/" sandbox></iframe>'),
+          '<iframe src="//maps.example/" sandbox=""></iframe>');
+      // No sandbox, a token outside the set, or another src.
+      expect(s('<iframe src="https://maps.example/"></iframe>a'), 'a');
+      expect(
+        s('<iframe src="https://maps.example/" '
+            'sandbox="allow-scripts allow-forms"></iframe>a'),
+        'a',
+      );
+      expect(s('<iframe src="https://evil.example/" sandbox></iframe>a'), 'a');
+
+      for (final token in [
+        'allow-same-origin',
+        'allow-top-navigation',
+        'allow-top-navigation-by-user-activation',
+        'allow-modals',
+        'Allow-Scripts',
+      ]) {
+        expect(
+          () => ElementPattern.iframe(where: (_) => true, sandbox: {token}),
+          throwsArgumentError,
+          reason: token,
+        );
+      }
+    });
+
+    test('ElementPattern.iframe with a hostname', () {
+      String s(String html) => sanitizeHtml(
+            html,
+            rules: RuleSet.gfm().withExemptions([
+              ElementPattern.iframe(
+                hostname: 'player.example',
+                where: (src) => src.path.startsWith('/video/'),
                 sandbox: {'allow-scripts', 'allow-same-origin'},
               ),
             ]),
             rewriters: [
-              // Tokens in any order and case, as the browser reads them.
               HtmlRewriter.rewriteAttributes(
                   tagName: 'iframe',
-                  (a) => a['sandbox'] = 'Allow-Same-Origin allow-scripts'),
+                  (a) => a['sandbox'] = 'allow-scripts allow-same-origin'),
             ],
           );
       expect(
-        s('<iframe src="https://www.youtube.com/embed/x" width="560" '
-            'allow="camera" name="n" allowfullscreen></iframe>'),
-        '<iframe src="https://www.youtube.com/embed/x" width="560" '
-        'allowfullscreen="" sandbox="Allow-Same-Origin allow-scripts">'
-        '</iframe>',
+        s('<iframe src="HTTPS://Player.Example:443/video/1"></iframe>'),
+        '<iframe src="HTTPS://Player.Example:443/video/1" '
+        'sandbox="allow-scripts allow-same-origin"></iframe>',
       );
+      for (final src in [
+        'https://player.example/other/1',
+        'https://player.example/video/../other',
+        'http://player.example/video/1',
+        '//player.example/video/1',
+        '/video/1',
+        'https://player.example:8443/video/1',
+        'https://player.example.evil.example/video/1',
+        'https://evil.example/video/1',
+      ]) {
+        expect(s('<iframe src="$src"></iframe>a'), 'a', reason: src);
+      }
+
+      for (final hostname in [
+        'https://player.example',
+        'player.example:443',
+        'player.example/',
+        'Player.Example',
+        '*.example',
+        '',
+      ]) {
+        expect(
+          () => ElementPattern.iframe(
+              hostname: hostname, where: (_) => true, sandbox: {}),
+          throwsArgumentError,
+          reason: hostname,
+        );
+      }
       expect(
-          s('<iframe src="https://www.youtube.com/watch?v=x"></iframe>a'), 'a');
-      expect(s('<iframe src="https://evil.example/embed/x"></iframe>a'), 'a');
+        () => ElementPattern.iframe(
+          hostname: 'player.example',
+          where: (_) => true,
+          sandbox: {'allow-top-navigation'},
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('ElementPattern.iframe copies its sandbox tokens', () {
+      final sandbox = <String>{};
+      final rules = RuleSet(const {}, exemptions: [
+        ElementPattern.iframe(where: (_) => true, sandbox: sandbox),
+      ]);
+      sandbox.add('allow-top-navigation');
+      expect(
+        sanitizeHtml(
+          '<iframe src="/x" sandbox="allow-top-navigation"></iframe>a',
+          rules: rules,
+        ),
+        'a',
+      );
+    });
+
+    test('ElementPattern.youtube keeps the YouTube player', () {
+      String s(String html) => sanitizeHtml(
+            html,
+            rules: RuleSet.gfm().withExemptions([ElementPattern.youtube()]),
+            rewriters: [
+              HtmlRewriter.rewriteAttributes(
+                tagName: 'iframe',
+                (a) => a['sandbox'] = 'allow-scripts allow-same-origin '
+                    'allow-popups allow-popups-to-escape-sandbox',
+              ),
+            ],
+          );
+      const sandbox = 'sandbox="allow-scripts allow-same-origin allow-popups '
+          'allow-popups-to-escape-sandbox"';
+      for (final host in ['www.youtube.com', 'www.youtube-nocookie.com']) {
+        expect(
+          s('<iframe src="https://$host/embed/x" width="560" '
+              'allow="autoplay" allowfullscreen></iframe>'),
+          '<iframe src="https://$host/embed/x" width="560" '
+          'allowfullscreen="" $sandbox></iframe>',
+        );
+      }
+      for (final src in [
+        'https://www.youtube.com/watch?v=x',
+        'https://www.youtube.com/embed/../watch?v=x',
+        'http://www.youtube.com/embed/x',
+        'https://youtube.com/embed/x',
+        'https://evil.example/embed/x',
+      ]) {
+        expect(s('<iframe src="$src"></iframe>a'), 'a', reason: src);
+      }
     });
   });
 }

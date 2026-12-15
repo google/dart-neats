@@ -56,7 +56,8 @@ import 'rule_set.dart';
 ///  * `<script>`, `<style>`, `<textarea>` or `<title>`;
 ///  * `<svg>`, `<math>` or XML documents.
 ///
-/// No script runs. With the default rules, interference with the host page
+/// Unless [rules] were built with [RuleSet.unsafe], no script runs in the
+/// page's origin. With the default rules, interference with the host page
 /// is limited too: no unprefixed `id`, no `name`, no CSS, no forms, `class`
 /// only as Markdown renderers emit it. Content that is merely misleading,
 /// such as links to malicious sites, is not prevented.

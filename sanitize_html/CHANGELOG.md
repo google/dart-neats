@@ -30,8 +30,8 @@ New API:
  * `RuleSet.gfm()`, the rules for rendered Markdown, following html-pipeline
    v3 and what `package:markdown` emits; `RuleSet.html()`, the rules for
    arbitrary HTML, following Google's safevalues sanitizer; and the
-   exemptions `ElementPattern.checkbox()` and
-   `ElementPattern.iframe(where:, sandbox:)`.
+   exemptions `ElementPattern.checkbox()`, `ElementPattern.youtube()` and
+   `ElementPattern.iframe(hostname:, where:, sandbox:)`.
  * `HtmlRewriter` with `rewriteAttributes`, `addLinkRel`, `prefixIds`,
    `dropClasses`, `dropElements`, `impliedEndTags` and `sanitizer`, composed
    with `fuse`, for changes to the input before the rules are applied.

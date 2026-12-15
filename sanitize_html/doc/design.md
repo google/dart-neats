@@ -112,8 +112,8 @@ On top of it, a checked `RuleSet()` promises three more things, which are what
 the grant assertions exist to keep:
 
 * no script runs in the page's origin;
-* no control over the host document, navigating it included (which is why
-  `rel=opener` is refused);
+* no control over the host document, from a tab the content opens included
+  (which is why `rel=opener` is refused);
 * no URL outside the URL policy.
 
 ## Opinions, and why
@@ -196,10 +196,12 @@ rule and on both halves of every exemption. The list is deliberately about
   `frameset`, `frame`, `form`, `object`, `embed`, `applet`, `isindex` (host
   hijacking, plugins); `svg`, `math` (foreign content, a long mXSS history).
   The reason for each is in `grant_assertions.dart`.
-* **`iframe` only as an exemption whose `match` includes `sandbox`.**
+* **`iframe` only as `ElementPattern.iframe` or `ElementPattern.youtube`.**
   Unsandboxed, a frame from the host's own origin scripts the host page and
   one from any origin can navigate it on a click; `sandbox` decides what a
-  frame may do, so the rule set must have looked at it.
+  frame may do, so these two constructors take its tokens from an allowlist
+  and never `allow-top-navigation`. A hand-written `iframe` pattern needs
+  `RuleSet.unsafe`.
 * **Not rejected**: `plaintext`, `xmp`, `template`, `title`, `textarea`,
   `select`, `button`, `input`. They make content disappear, render as text
   or sit idle in a host form: interference, not a broken promise.
@@ -428,12 +430,30 @@ and every deviation carries a comment naming its source.
   `<slot>`) are dropped. Each deviation and its reason is documented in
   `lib/src/rules/html.dart`.
 
-Two exemptions ship as building blocks for either: `ElementPattern.checkbox()`,
-the one `<input>` that can neither be typed into nor submitted, and
-`ElementPattern.iframe({where, sandbox})`, because "everything except iframes
-from these origins" is the request every host makes next. `sandbox` is
-compared as a lowercased token *set* — exactly the tokens given, in any
-order — so the host states the frame's powers once.
+Three exemptions ship as building blocks for either:
+`ElementPattern.checkbox()`, the one `<input>` that can neither be typed into
+nor submitted, and `ElementPattern.iframe({hostname, where, sandbox})` and
+`ElementPattern.youtube()`, because "everything except iframes from these
+origins" is the request every host makes next. A frame matches when it has a
+`sandbox` attribute with no token outside those given, compared lowercased,
+and the tokens that can be given are an allowlist:
+
+* Without `hostname`: `allow-scripts`, `allow-forms`, `allow-popups`,
+  `allow-popups-to-escape-sandbox` and `allow-presentation`. The frame's
+  document then has an opaque origin whatever it loads or navigates itself
+  to, so `where` may accept any URL. Maps and document previews work this
+  way.
+* With `hostname`, which implies `https` and the default port:
+  `allow-same-origin` too. Most players need it (of 30 embeds tested in
+  Chrome, 19 did, YouTube, Vimeo and DartPad among them), because their
+  scripts read cookies, `localStorage` or caches. Together with
+  `allow-scripts` it is only a risk for a host whose own origin already
+  serves attacker-authored script at some URL: a frame that reaches that URL
+  runs it without a click. Taking the host as a string rather than a
+  callback keeps the host's own origin from matching by accident.
+* `ElementPattern.youtube()` fixes both: `www.youtube.com` and
+  `www.youtube-nocookie.com` under `/embed/`, with the four tokens the
+  player needs.
 
 The version 2 parameters of `sanitizeHtml` (`allowElementId`,
 `allowClassName`, `addLinkRel`) survive as deprecated sugar: one cached rule

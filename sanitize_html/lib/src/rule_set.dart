@@ -38,12 +38,7 @@ import 'element_rule.dart';
 ///         'controls': AttributeRule.any(),
 ///       }),
 ///     }))
-///     .withExemptions([
-///       ElementPattern.iframe(
-///         where: (src) => src.host == 'www.youtube.com',
-///         sandbox: {'allow-scripts', 'allow-same-origin'},
-///       ),
-///     ]);
+///     .withExemptions([ElementPattern.youtube()]);
 /// ```
 final class RuleSet {
   final Map<String, ElementRule> _rules;
@@ -54,8 +49,11 @@ final class RuleSet {
   /// A rule set allowing exactly the elements in [rules] and the forms in
   /// [exemptions].
   ///
+  /// No rule this constructor accepts lets content run script in the page's
+  /// origin.
+  ///
   /// Exemptions are for narrow forms the rules do not allow, such as an
-  /// `<iframe>` from one origin. A matching exemption decides the element
+  /// `<input>` only as a checkbox. A matching exemption decides the element
   /// by itself and keeps only what it lists, so do not use one to be
   /// stricter than the rules; that is a job for an `HtmlRewriter`.
   ///
@@ -72,8 +70,8 @@ final class RuleSet {
   ///  * a URL attribute (`href`, `src`, `cite`, `poster`, ...) is not bound
   ///    to [AttributeRule.url], or `srcset` not to [AttributeRule.srcset];
   ///  * `rel` is not bound to [AttributeRule.rel];
-  ///  * an `iframe` is allowed other than by an exemption that matches
-  ///    `sandbox`, such as [ElementPattern.iframe].
+  ///  * an `iframe` is allowed other than by [ElementPattern.iframe] or
+  ///    [ElementPattern.youtube].
   ///
   /// The last five checks above can be waived using [RuleSet.unsafe].
   RuleSet(
@@ -107,11 +105,15 @@ final class RuleSet {
       _check(name, rule.attributes, checked: checked);
     }
     for (final pattern in exemptions) {
-      final matched = pattern.match.keys.toSet();
-      _check(pattern.tagName, pattern.match,
-          checked: checked, parameter: 'exemptions', matched: matched);
-      _check(pattern.tagName, pattern.attributes,
-          checked: checked, parameter: 'exemptions', matched: matched);
+      for (final attributes in [pattern.match, pattern.attributes]) {
+        _check(
+          pattern.tagName,
+          attributes,
+          checked: checked,
+          parameter: 'exemptions',
+          isSandboxedIframe: pattern.isSandboxedIframe,
+        );
+      }
     }
   }
 
@@ -120,7 +122,7 @@ final class RuleSet {
     Map<String, AttributeRule> attributes, {
     required bool checked,
     String parameter = 'rules',
-    Set<String> matched = const {},
+    bool isSandboxedIframe = false,
   }) {
     if (!isWritableTagName(name)) {
       throw ArgumentError.value(name, parameter, 'not a writable tag name');
@@ -135,7 +137,7 @@ final class RuleSet {
       }
     }
     if (checked) {
-      checkGrants(name, attributes, matched: matched);
+      checkGrants(name, attributes, isSandboxedIframe: isSandboxedIframe);
     }
   }
 
@@ -160,7 +162,9 @@ final class RuleSet {
   ///
   ///  * `id` only with the `user-content-` prefix (see
   ///    `HtmlRewriter.prefixIds`), `name` never;
-  ///  * `class` only with `markdown-*` tokens, and `language-*` on `<code>`;
+  ///  * `class` only with `markdown-*` tokens, the names `package:markdown`
+  ///    emits without that prefix, and `language-*` on `<code>`;
+  ///  * no `style` and no `target`;
   ///  * `rel` only with `nofollow`, `noopener`, `noreferrer`, `ugc`,
   ///    `sponsored`, `external` and `help`, the link types that describe the
   ///    link rather than the page it is on;

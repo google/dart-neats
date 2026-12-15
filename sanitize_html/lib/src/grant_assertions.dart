@@ -22,9 +22,10 @@
 ///
 /// `RuleSet.unsafe()` skips them. Elements that only make content disappear
 /// or render as text (`plaintext`, `xmp`, `template`, `title`, `textarea`)
-/// pass. An `iframe` passes only as an exemption that matches `sandbox`:
-/// unsandboxed, a frame from the host's own origin scripts the host page,
-/// and one from any origin can navigate it on a click.
+/// pass. An `iframe` passes only as `ElementPattern.iframe` or
+/// `ElementPattern.youtube`, which decide its `sandbox`: unsandboxed, a
+/// frame from the host's own origin scripts the host page, and one from any
+/// origin can navigate it on a click.
 library;
 
 import 'attribute_rule.dart';
@@ -138,20 +139,15 @@ const urlAttributes = <String>{
   'xlink:href',
 };
 
-/// Elements a checked rule set allows only as an exemption matching the
-/// attribute that decides what they do.
-const _onlyAsPatternMatching = <String, String>{
-  'iframe': 'sandbox',
-};
-
 /// Checks a rule for [tagName] with [attributes] against the lists above;
-/// [matched] are the attributes an exemption requires.
+/// [isSandboxedIframe] says that it is one of the `<iframe>` exemptions this
+/// package builds.
 ///
 /// Throws if it grants something a checked rule set refuses.
 void checkGrants(
   String tagName,
   Map<String, AttributeRule> attributes, {
-  Set<String> matched = const {},
+  bool isSandboxedIframe = false,
 }) {
   if (forbiddenElements.contains(tagName)) {
     throw UnsupportedError(
@@ -159,11 +155,11 @@ void checkGrants(
       'use RuleSet.unsafe() if you really mean it',
     );
   }
-  if (_onlyAsPatternMatching[tagName] case final attribute?
-      when !matched.contains(attribute)) {
+  if (tagName == 'iframe' && !isSandboxedIframe) {
     throw UnsupportedError(
-      '<$tagName> can only be allowed by RuleSet() as an ElementPattern that '
-      'matches $attribute; use RuleSet.unsafe() if you really mean it',
+      '<iframe> can only be allowed by RuleSet() with ElementPattern.iframe() '
+      'or ElementPattern.youtube(); use RuleSet.unsafe() if you really mean '
+      'it',
     );
   }
   for (final MapEntry(key: name, value: rule) in attributes.entries) {

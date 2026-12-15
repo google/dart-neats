@@ -13,7 +13,7 @@
 // limitations under the License.
 
 /// HTML sanitization for embedding untrusted content in a page without
-/// allowing script execution or interference with the rest of the page.
+/// running script, and with limited interference with the rest of the page.
 ///
 /// ```dart
 /// import 'package:sanitize_html/sanitize_html.dart';
