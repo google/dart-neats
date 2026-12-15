@@ -168,9 +168,12 @@ GitPackage _readPackage(String checkout, GitSource source, String commit) {
 
   final files = <String, String>{};
   final unsupported = <UnsupportedEntry>[];
-  for (final entity in Directory(
-    folder,
-  ).listSync(recursive: true, followLinks: false)) {
+  // A file system lists its entries in any order.
+  final entities = Directory(folder).listSync(
+    recursive: true,
+    followLinks: false,
+  )..sort((a, b) => a.path.compareTo(b.path));
+  for (final entity in entities) {
     final path = p.split(p.relative(entity.path, from: folder)).join('/');
     if (entity is Directory || !_isCheckedOut(root, entity.path)) {
       continue;
