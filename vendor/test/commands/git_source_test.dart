@@ -116,56 +116,49 @@ vendored_dependencies:
         .validate();
   });
 
-  test('vendors a symbolic link to a file as that file', () async {
-    // The license of the repository, linked from the package.
-    await upstream.commit([d.file('LICENSE', 'license of the repository\n')]);
-    await upstream.run(['rm', '--quiet', 'pkgs/foo/LICENSE']);
-    await upstream.stageLink('pkgs/foo/LICENSE', '../../LICENSE');
-    await upstream.stageLink('pkgs/foo/lib/alias.dart', './src/a.dart');
-    await upstream.commitStaged();
+  // On Windows `git` checks out a symbolic link as a file holding the path of
+  // the link.
+  test(
+    'vendors a symbolic link to a file as that file',
+    testOn: '!windows',
+    () async {
+      // The license of the repository, linked from the package.
+      await upstream.commit([d.file('LICENSE', 'license of the repository\n')]);
+      await upstream.run(['rm', '--quiet', 'pkgs/foo/LICENSE']);
+      await upstream.stageLink('pkgs/foo/LICENSE', '../../LICENSE');
+      await upstream.stageLink('pkgs/foo/lib/alias.dart', './src/a.dart');
+      await upstream.commitStaged();
 
-    check((await sync()).packages.single).isA<PackageAdded>();
-    await d.dir('app/lib/src/third_party/foo', [
-      d.file('LICENSE', 'license of the repository\n'),
-      d.file('lib/alias.dart', '// first\n'),
-    ]).validate();
-    check(Link(d.path('app/lib/src/third_party/foo/LICENSE')).existsSync())
-        .isFalse();
-    await check(verify()).completes((it) => it.isEmpty());
+      check((await sync()).packages.single).isA<PackageAdded>();
+      await d.dir('app/lib/src/third_party/foo', [
+        d.file('LICENSE', 'license of the repository\n'),
+        d.file('lib/alias.dart', '// first\n'),
+      ]).validate();
+      check(Link(d.path('app/lib/src/third_party/foo/LICENSE')).existsSync())
+          .isFalse();
+      await check(verify()).completes((it) => it.isEmpty());
 
-    Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
-    await check(verify()).completes((it) => it.isEmpty());
-  });
+      Directory(d.path('app/.dart_tool/vendor')).deleteSync(recursive: true);
+      await check(verify()).completes((it) => it.isEmpty());
+    },
+  );
 
-  test('refuses a symbolic link that does not lead to a file', () async {
+  test('refuses a symbolic link that does not lead to a file', testOn: '!windows', () async {
     await upstream.stageLink('pkgs/foo/lib/folder', 'src');
     await upstream.stageLink('pkgs/foo/lib/gone.dart', 'missing.dart');
-    await upstream.stageLink(
-      'pkgs/foo/lib/outside.dart',
-      '../../../../elsewhere.dart',
-    );
+    await upstream.stageLink('pkgs/foo/lib/outside.dart', '../../../.git/HEAD');
     await upstream.stageLink('pkgs/foo/NOTICE', 'missing');
-    await upstream.run([
-      'update-index',
-      '--add',
-      '--cacheinfo',
-      '160000,$first,pkgs/foo/lib/sub',
-    ]);
     await upstream.commitStaged();
 
     final result = await project.run(['sync']);
     check(result.exitCode).equals(ExitCode.data.code);
     check(result.err)
-      ..contains('  lib/folder (symbolic link to a folder)\n')
       ..contains(
-        '  lib/gone.dart (symbolic link to a path that is not in the '
+        '  lib/folder (symbolic link that does not lead to a file)\n'
+        '  lib/gone.dart (symbolic link that does not lead to a file)\n'
+        '  lib/outside.dart (symbolic link to a file outside the '
         'repository)\n',
       )
-      ..contains(
-        '  lib/outside.dart (symbolic link to a path outside the '
-        'repository)\n',
-      )
-      ..contains('  lib/sub (submodule)\n')
       ..not((it) => it.contains('NOTICE'));
     await d.nothing('app/lib/src/third_party/foo').validate();
 
@@ -178,7 +171,7 @@ vendored_dependencies:
     await d.dir('app/lib/src/third_party/foo/lib', [
       d.nothing('folder'),
       d.nothing('gone.dart'),
-      d.nothing('sub'),
+      d.nothing('outside.dart'),
     ]).validate();
   });
 

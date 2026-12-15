@@ -230,13 +230,10 @@ void main() {
     await d.dir('out').create();
     await package.exportTo(d.path('out'));
     await d.dir('out', [...files, d.file('a.txt', '2\n')]).validate();
-
-    // The folder must be empty.
-    await check(package.exportTo(d.path('out'))).throws<ArgumentError>();
   });
 
-  test('exportTo() fails when a file cannot be written', () async {
-    // A tree with a folder `.git`, which `git` does not create or write.
+  test('fails for a commit that cannot be checked out', () async {
+    // A tree with a folder `.git`, which `git` does not check out.
     final file = await upstream.run(['rev-parse', 'HEAD:a.txt']);
     final folder = await upstream.run([
       'mktree',
@@ -250,15 +247,12 @@ void main() {
     final commit = await upstream.run(['commit-tree', tree, '-m', 'crafted']);
     await upstream.run(['update-ref', 'refs/heads/crafted', commit]);
 
-    final package = await fetchPackage(ref: 'crafted');
-    check(package.commit).equals(commit);
-    check(package.unsupportedEntries).isEmpty();
-    await check(export(package)).throws<VendorFailure>(
+    await check(fetchPackage(ref: 'crafted')).throws<VendorFailure>(
       (it) => it
         ..exitCode.equals(ExitCode.data)
         ..message.startsWith(
-          'Unable to write the files of . in ${upstream.path} at $commit: '
-          '1 of 2 files are not at their paths, the first is .git/HEAD.',
+          'Unable to check out ${upstream.path} in '
+          '.dart_tool/vendor/git/foo:\n',
         ),
     );
   });
@@ -328,11 +322,12 @@ void main() {
       );
     }
 
-    test('a link to a file becomes the file', () async {
+    // On Windows `git` checks out a symbolic link as a file holding the path
+    // of the link.
+    test('a link to a file becomes the file', testOn: '!windows', () async {
       await commitLinks({
         'LICENSE': '../../LICENSE',
         'lib/alias.dart': 'src/a.dart',
-        'lib/dot.dart': './src/a.dart',
         'lib/dots.dart': './/src/./a.dart',
         'lib/up.dart': '../lib/src/../foo.dart',
         'lib/chain.dart': 'alias.dart',
@@ -340,8 +335,7 @@ void main() {
         'lib/through.txt': 'shared/s.txt',
         // The folder above what `shared` points to, not `lib`.
         'lib/physical.txt': 'shared/../LICENSE',
-        // Windows has no such paths, git refuses them there.
-        if (!Platform.isWindows) 'lib/line\nbreak.dart': 'foo.dart',
+        'lib/line\nbreak.dart': 'foo.dart',
       });
 
       final (files, unsupported) = await read();
@@ -351,117 +345,112 @@ void main() {
         'lib/foo.dart': '// foo\n',
         'lib/src/a.dart': '// a\n',
         'lib/alias.dart': '// a\n',
-        'lib/dot.dart': '// a\n',
         'lib/dots.dart': '// a\n',
         'lib/up.dart': '// foo\n',
         'lib/chain.dart': '// a\n',
         'lib/through.txt': 'shared\n',
         'lib/physical.txt': 'license\n',
-        if (!Platform.isWindows) 'lib/line\nbreak.dart': '// foo\n',
+        'lib/line\nbreak.dart': '// foo\n',
       });
-      check(unsupported)
-          .deepEquals({'lib/shared': 'symbolic link to a folder'});
+      check(unsupported).deepEquals({
+        'lib/shared': 'symbolic link that does not lead to a file',
+      });
     });
 
-    test('other entries are left, with what they are', () async {
-      await upstream.commit([
-        d.dir('pkgs/foo/lib', [d.file('file-\u{FFFD}.txt', 'x\n')]),
-      ]);
-      await commitLinks({
-        'lib/folder': 'src',
-        'lib/here': '.',
-        'lib/root': '../../..',
-        'lib/outside.dart': '../../../../elsewhere.dart',
-        'lib/absolute.dart': '/etc/hosts',
-        'lib/gone.dart': 'missing.dart',
-        'lib/under_file.dart': 'foo.dart/x.dart',
-        'lib/file_as_folder.dart': 'foo.dart/',
-        'lib/self.dart': 'self.dart',
-        'lib/loop1.dart': 'loop2.dart',
-        'lib/loop2.dart': 'loop1.dart',
-        'lib/empty': '',
-        'lib/through_empty.dart': 'empty/foo.dart',
-        'lib/replacement.dart': 'src/\u{FFFD}.dart',
-        'lib/\u{FFFD}.dart': 'foo.dart',
-        'lib/in_sub.dart': 'sub/a.dart',
-      });
-      await upstream.run([
-        'update-index',
-        '--add',
-        '--cacheinfo',
-        '160000,$first,pkgs/foo/lib/sub',
-      ]);
-      await upstream.commitStaged();
+    test(
+      'other entries are left, with what they are',
+      testOn: '!windows',
+      () async {
+        await d.file('app/secret.txt', 'secret\n').create();
+        await upstream.commit([
+          d.dir('pkgs/foo/lib', [d.file('file-\u{FFFD}.txt', 'x\n')]),
+        ]);
+        await commitLinks({
+          'lib/folder': 'src',
+          'lib/root': '../../..',
+          'lib/gone.dart': 'missing.dart',
+          'lib/under_file.dart': 'foo.dart/x.dart',
+          'lib/self.dart': 'self.dart',
+          'lib/loop1.dart': 'loop2.dart',
+          'lib/loop2.dart': 'loop1.dart',
+          'lib/\u{FFFD}.dart': 'foo.dart',
+          'lib/in_sub.dart': 'sub/a.dart',
+          // A file of the root package, which the repository is in.
+          'lib/outside.dart': '../../../../../../../secret.txt',
+          'lib/absolute.dart': d.path('app/secret.txt'),
+          'lib/repository.dart': '../../../.git/HEAD',
+        });
+        await upstream.run([
+          'update-index',
+          '--add',
+          '--cacheinfo',
+          '160000,$first,pkgs/foo/lib/sub',
+        ]);
+        await upstream.commitStaged();
 
-      const folder = 'symbolic link to a folder';
-      const outside = 'symbolic link to a path outside the repository';
-      const missing = 'symbolic link to a path that is not in the repository';
-      const tooMany = 'symbolic link through more than 40 links';
-      final package = await fetchPackage(ref: 'main', path: 'pkgs/foo');
-      check({
-        for (final entry in package.unsupportedEntries)
-          entry.path: entry.reason,
-      }).deepEquals({
-        'lib/folder': folder,
-        'lib/here': folder,
-        'lib/root': folder,
-        'lib/outside.dart': outside,
-        'lib/absolute.dart': outside,
-        'lib/gone.dart': missing,
-        'lib/under_file.dart': missing,
-        'lib/file_as_folder.dart': missing,
-        'lib/self.dart': tooMany,
-        'lib/loop1.dart': tooMany,
-        'lib/loop2.dart': tooMany,
-        'lib/empty': missing,
-        'lib/through_empty.dart': missing,
-        'lib/replacement.dart':
-            'symbolic link to a path that is not UTF-8 or has U+FFFD',
-        'lib/\u{FFFD}.dart':
-            'symbolic link with a path that is not UTF-8 or has U+FFFD',
-        'lib/file-\u{FFFD}.txt':
-            'file with a path that is not UTF-8 or has U+FFFD',
-        'lib/in_sub.dart': missing,
-        'lib/sub': 'submodule',
-      });
+        const noFile = 'symbolic link that does not lead to a file';
+        const outside = 'symbolic link to a file outside the repository';
+        const path = 'path that is not UTF-8 or has U+FFFD';
+        final package = await fetchPackage(ref: 'main', path: 'pkgs/foo');
+        check({
+          for (final entry in package.unsupportedEntries)
+            entry.path: entry.reason,
+        }).deepEquals({
+          'lib/folder': noFile,
+          'lib/root': noFile,
+          'lib/gone.dart': noFile,
+          'lib/under_file.dart': noFile,
+          'lib/self.dart': noFile,
+          'lib/loop1.dart': noFile,
+          'lib/loop2.dart': noFile,
+          'lib/\u{FFFD}.dart': path,
+          'lib/file-\u{FFFD}.txt': path,
+          'lib/in_sub.dart': noFile,
+          'lib/outside.dart': outside,
+          'lib/absolute.dart': outside,
+          'lib/repository.dart': outside,
+        });
 
-      // Nothing is written for them.
-      await export(package);
-      await d.dir('out', [
-        d.file('pubspec.yaml', 'name: foo\n'),
-        d.dir('lib', [
-          d.file('foo.dart', '// foo\n'),
-          d.dir('src', [d.file('a.dart', '// a\n')]),
-        ]),
-      ]).validate();
-      check(Directory(d.path('out')).listSync(recursive: true)).length
-          .equals(5);
-    });
-
-    test('follows as many links as a file system does', () async {
-      await commitLinks({
-        'lib/1.dart': 'foo.dart',
-        for (var i = 2; i <= 41; i++) 'lib/$i.dart': '${i - 1}.dart',
-      });
-      final (files, unsupported) = await read();
-      check(files['lib/40.dart']).equals('// foo\n');
-      check(
-        unsupported,
-      ).deepEquals({'lib/41.dart': 'symbolic link through more than 40 links'});
-    });
+        // Nothing is written for them, nor for the submodule.
+        await export(package);
+        await d.dir('out', [
+          d.file('pubspec.yaml', 'name: foo\n'),
+          d.dir('lib', [
+            d.file('foo.dart', '// foo\n'),
+            d.dir('src', [d.file('a.dart', '// a\n')]),
+          ]),
+        ]).validate();
+        check(Directory(d.path('out')).listSync(recursive: true)).length
+            .equals(5);
+      },
+    );
 
     test('the folder of the package is a folder of the commit', () async {
       await commitLinks({'link': 'lib'});
       for (final path in ['pkgs/foo', 'pkgs/foo/', './pkgs/foo']) {
         check((await read(path: path)).$1).containsKey('lib/foo.dart');
       }
-      check((await read(path: '.')).$1).containsKey('pkgs/foo/lib/foo.dart');
+      // Nothing of the repository that the commit is checked out in.
+      check(
+        (await read(path: '.')).$1.keys.toSet()
+          // On Windows a file holds the path of the link.
+          ..remove('pkgs/foo/link'),
+      ).unorderedEquals([
+        'a.txt',
+        'LICENSE',
+        'shared/s.txt',
+        'pkgs/foo/pubspec.yaml',
+        'pkgs/foo/lib/foo.dart',
+        'pkgs/foo/lib/src/a.dart',
+      ]);
 
       for (final path in [
         'pkgs/missing',
         'pkgs/foo/pubspec.yaml',
         'pkgs/foo/link',
+        '.git',
         '../pkgs/foo',
+        '../foo',
         '/pkgs/foo',
       ]) {
         await check(

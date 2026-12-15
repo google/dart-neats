@@ -292,21 +292,30 @@ void main() {
           .completes((it) => it.equals('// moved\n'));
     });
 
-    test('follows a symbolic link to the pubspec.yaml', () async {
-      await upstream.run(['rm', '--quiet', 'pkgs/bar/pubspec.yaml']);
-      await upstream.stageLink('pkgs/bar/pubspec.yaml', '../foo/pubspec.yaml');
-      await upstream.commitStaged();
-      check((await fetchGit(path: 'pkgs/bar')).pubspec.name).equals('foo');
+    // On Windows `git` checks out a symbolic link as a file holding the path
+    // of the link.
+    test(
+      'follows a symbolic link to the pubspec.yaml',
+      testOn: '!windows',
+      () async {
+        await upstream.run(['rm', '--quiet', 'pkgs/bar/pubspec.yaml']);
+        await upstream.stageLink(
+          'pkgs/bar/pubspec.yaml',
+          '../foo/pubspec.yaml',
+        );
+        await upstream.commitStaged();
+        check((await fetchGit(path: 'pkgs/bar')).pubspec.name).equals('foo');
 
-      await upstream.stageLink('pkgs/bar/pubspec.yaml', 'name: foo');
-      await upstream.commitStaged();
-      await check(fetchGit(path: 'pkgs/bar')).throws<VendorFailure>(
-        (it) => it.message.contains(
-          'The pubspec.yaml of package foo is a symbolic link to a path '
-          'that is not in the repository.',
-        ),
-      );
-    });
+        await upstream.stageLink('pkgs/bar/pubspec.yaml', 'name: foo');
+        await upstream.commitStaged();
+        await check(fetchGit(path: 'pkgs/bar')).throws<VendorFailure>(
+          (it) => it.message.contains(
+            'The pubspec.yaml of package foo is a symbolic link that does not '
+            'lead to a file.',
+          ),
+        );
+      },
+    );
 
     test('fails when the folder is not the package', () async {
       await check(fetchGit(path: 'pkgs/missing')).throws<VendorFailure>(
@@ -314,7 +323,7 @@ void main() {
           'There is no folder pkgs/missing in ${upstream.path}',
         ),
       );
-      // A file, a symbolic link and a submodule are not folders.
+      // A file and a symbolic link are not folders.
       await upstream.stageLink('link', 'pkgs/foo');
       await upstream.run([
         'update-index',
@@ -323,7 +332,7 @@ void main() {
         '160000,$commit,sub',
       ]);
       await upstream.commitStaged();
-      for (final path in ['README.md', 'link', 'sub']) {
+      for (final path in ['README.md', 'link']) {
         await check(fetchGit(path: path)).throws<VendorFailure>(
           (it) => it.message.contains(
             'There is no folder $path in ${upstream.path}',

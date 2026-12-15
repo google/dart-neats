@@ -185,8 +185,9 @@ changes `verify` fails until `sync` has rebased the patches.
 Generally, `package:vendor` will:
  * Be agnostic towards line-endings.
  * Ignore file modes when vendoring files and applying patches.
- * Materialize file symlinks when vendoring from a git repository
-   (refuse other symlinks and submodules, etc).
+ * Vendor a symlink to a file as that file when vendoring from a git
+   repository (not on Windows, where `git` checks out a symlink as a file
+   holding its path).
 
 `language_version` has three values:
 
