@@ -1,0 +1,22 @@
+name: "Unicode Character Database"
+description:
+    "Tables for Unicode general categories, scripts, binary properties and "
+    "case folding, generated from the Unicode Character Database."
+
+third_party {
+  homepage: "https://www.unicode.org/ucd/"
+  identifier {
+    type: "Archive"
+    value: "https://www.unicode.org/Public/17.0.0/ucd/"
+    version: "17.0.0"
+    primary_source: true
+  }
+  version: "17.0.0"
+  last_upgrade_date { year: 2026 month: 11 day: 16 }
+  license_type: NOTICE
+  local_modifications:
+      "unicode_tables.g.dart is generated from the UCD data files by "
+      "tool/generate_unicode_tables.dart. The data files are not checked in. "
+      "LICENSE is https://www.unicode.org/license.txt with the copyright sign "
+      "replaced by (c)."
+}

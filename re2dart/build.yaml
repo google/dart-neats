@@ -1,0 +1,17 @@
+targets:
+  $default:
+    builders:
+      re2dart|re2dart:
+        enabled: true
+        generate_for:
+          - example/**.dart
+          - test/**.dart
+
+builders:
+  re2dart:
+    import: "package:re2dart/builder.dart"
+    builder_factories: ["re2dartBuilder"]
+    build_extensions: {".dart": [".re2dart.g.part"]}
+    auto_apply: dependents
+    build_to: cache
+    applies_builders: ["source_gen|combining_builder"]
