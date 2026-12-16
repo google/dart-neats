@@ -9,6 +9,7 @@ workspace:
  - neat_periodic_task/
  - pem/
  - re2c/
+ - re2dart/
  - retry/
  - safe_url_check/
  - sanitize_html/
