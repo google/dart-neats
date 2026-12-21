@@ -1,3 +1,6 @@
+## Unreleased
+ * Add `retryIfValue` to retry when the returned value satisfies a condition.
+
 ## v3.1.2
  * Make the `RetryOptions` class `final`.
 

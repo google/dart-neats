@@ -115,6 +115,102 @@ void main() {
       expect(count, equals(2));
     });
 
+    test('retry (retryIfValue, success after 2)', () async {
+      var count = 0;
+      final r = RetryOptions(
+        maxAttempts: 5,
+        maxDelay: Duration(),
+      );
+      final f = r.retry(() {
+        count++;
+        return count;
+      }, retryIfValue: (value) => value < 2);
+      await expectLater(f, completion(equals(2)));
+      expect(count, equals(2));
+    });
+
+    test('retry (retryIfValue, exhaust retries)', () async {
+      var count = 0;
+      final r = RetryOptions(
+        maxAttempts: 3,
+        maxDelay: Duration(),
+      );
+      final f = r.retry(() {
+        count++;
+        return 'retry-please';
+      }, retryIfValue: (value) => value == 'retry-please');
+      await expectLater(f, completion(equals('retry-please')));
+      expect(count, equals(3));
+    });
+
+    test('retry (retryIfValue, never accepted)', () async {
+      var count = 0;
+      final r = RetryOptions(
+        maxAttempts: 4,
+        maxDelay: Duration(),
+      );
+      final f = r.retry(() {
+        count++;
+        return false;
+      }, retryIfValue: (value) => !value);
+      await expectLater(f, completion(isFalse));
+      expect(count, equals(4));
+    });
+
+    test('retry (retryIfValue, exception is not retried by value)', () async {
+      var count = 0;
+      var checked = 0;
+      final r = RetryOptions(
+        maxAttempts: 5,
+        maxDelay: Duration(),
+      );
+      final f = r.retry(
+          () {
+            count++;
+            throw FormatException('Retry will fail');
+          },
+          retryIf: (e) => false,
+          retryIfValue: (value) {
+            checked++;
+            return true;
+          });
+      await expectLater(f, throwsA(isFormatException));
+      expect(count, equals(1));
+      expect(checked, equals(0));
+    });
+
+    test('retry (retryIfValue, mixed exception and value)', () async {
+      var count = 0;
+      final r = RetryOptions(
+        maxAttempts: 5,
+        maxDelay: Duration(),
+      );
+      final f = r.retry(
+          () {
+            count++;
+            if (count == 1) {
+              throw FormatException('Retry will be okay');
+            }
+            return count;
+          },
+          retryIf: (e) => e is FormatException,
+          retryIfValue: (value) {
+            return value < 3;
+          });
+      await expectLater(f, completion(equals(3)));
+      expect(count, equals(3));
+    });
+
+    test('retry (top-level retryIfValue)', () async {
+      var count = 0;
+      final f = retry(() {
+        count++;
+        return 'attempt $count';
+      }, retryIfValue: (value) => value == 'attempt 1', maxDelay: Duration());
+      await expectLater(f, completion(equals('attempt 2')));
+      expect(count, equals(2));
+    });
+
     test('retry (unhandled on 2nd try)', () async {
       var count = 0;
       final r = RetryOptions(

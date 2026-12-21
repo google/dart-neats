@@ -110,25 +110,40 @@ final class RetryOptions {
   }
 
   /// Call [fn] retrying so long as [retryIf] return `true` for the exception
-  /// thrown.
+  /// thrown, or [retryIfValue] returns `true` for the value returned.
   ///
-  /// At every retry the [onRetry] function will be called (if given). The
-  /// function [fn] will be invoked at-most [this.attempts] times.
+  /// At every retry caused by an exception the [onRetry] function will be
+  /// called (if given). The function [fn] will be invoked at-most
+  /// [maxAttempts] times.
   ///
   /// If no [retryIf] function is given this will retry any for any [Exception]
   /// thrown. To retry on an [Error], the error must be caught and _rethrown_
   /// as an [Exception].
+  ///
+  /// If [retryIfValue] is given, a call that returns a value for which it
+  /// returns `true` is retried as well. When the attempts run out, the last
+  /// value is returned rather than an exception being thrown. This is useful
+  /// when the function reports failure in its return value, for example a
+  /// `package:http` response with a 5xx status code.
   Future<T> retry<T>(
     FutureOr<T> Function() fn, {
     FutureOr<bool> Function(Exception)? retryIf,
     FutureOr<void> Function(Exception)? onRetry,
+    FutureOr<bool> Function(T)? retryIfValue,
   }) async {
     var attempt = 0;
     // ignore: literal_only_boolean_expressions
     while (true) {
       attempt++; // first invocation is the first attempt
       try {
-        return await fn();
+        final value = await fn();
+        if (retryIfValue == null || !await retryIfValue(value)) {
+          return value;
+        }
+        // The value asks for another attempt, but there are none left.
+        if (attempt >= maxAttempts) {
+          return value;
+        }
       } on Exception catch (e) {
         if (attempt >= maxAttempts ||
             (retryIf != null && !(await retryIf(e)))) {
@@ -146,7 +161,8 @@ final class RetryOptions {
 }
 
 /// Call [fn] retrying so long as [retryIf] return `true` for the exception
-/// thrown, up-to [maxAttempts] times.
+/// thrown or [retryIfValue] returns `true` for the value returned, up-to
+/// [maxAttempts] times.
 ///
 /// Defaults to 8 attempts, sleeping as following after 1st, 2nd, 3rd, ...,
 /// 7th attempt:
@@ -171,6 +187,17 @@ final class RetryOptions {
 /// If no [retryIf] function is given this will retry any for any [Exception]
 /// thrown. To retry on an [Error], the error must be caught and _rethrown_
 /// as an [Exception].
+///
+/// To retry a call that reports failure in its return value, use
+/// [retryIfValue]:
+///
+/// ```dart
+/// final response = await retry(
+///   () => http.get('https://google.com'),
+///   // Retry while the server answers with a 5xx status code
+///   retryIfValue: (response) => response.statusCode >= 500,
+/// );
+/// ```
 Future<T> retry<T>(
   FutureOr<T> Function() fn, {
   Duration delayFactor = const Duration(milliseconds: 200),
@@ -179,10 +206,11 @@ Future<T> retry<T>(
   int maxAttempts = 8,
   FutureOr<bool> Function(Exception)? retryIf,
   FutureOr<void> Function(Exception)? onRetry,
+  FutureOr<bool> Function(T)? retryIfValue,
 }) =>
     RetryOptions(
       delayFactor: delayFactor,
       randomizationFactor: randomizationFactor,
       maxDelay: maxDelay,
       maxAttempts: maxAttempts,
-    ).retry(fn, retryIf: retryIf, onRetry: onRetry);
+    ).retry(fn, retryIf: retryIf, onRetry: onRetry, retryIfValue: retryIfValue);
