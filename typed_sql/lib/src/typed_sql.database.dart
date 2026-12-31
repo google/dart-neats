@@ -16,7 +16,16 @@ part of 'typed_sql.dart';
 
 /// {@category transactions}
 final class Database<T extends Schema> {
-  Database(DatabaseAdapter adapter, SqlDialect dialect)
+  /// Create a [Database] that runs against [backend].
+  ///
+  /// A [Backend] is created by a backend package, such as
+  /// `sqliteBackend` from `package:typed_sql_sqlite`.
+  Database(Backend backend) : this.custom(backend.adapter, backend.dialect);
+
+  /// Create a [Database] from an explicit [adapter] and [dialect].
+  ///
+  /// Prefer [Database.new] with a [Backend].
+  Database.custom(DatabaseAdapter adapter, SqlDialect dialect)
     : _adapter = adapter,
       _dialect = dialect;
 

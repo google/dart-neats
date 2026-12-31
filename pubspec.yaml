@@ -14,6 +14,11 @@ workspace:
  - sanitize_html/
  - slugid/
  - typed_sql/
+ - typed_sql_mysql/
+ - typed_sql_pgvector/
+ - typed_sql_postgres/
+ - typed_sql_sqlite/
+ - typed_sql_testing/
  - vendor/
 dev_dependencies:
   lints: ^6.0.0

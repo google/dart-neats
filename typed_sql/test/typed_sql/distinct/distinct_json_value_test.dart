@@ -17,7 +17,7 @@
 import 'package:collection/collection.dart';
 import 'package:typed_sql/typed_sql.dart';
 
-import '../testrunner.dart';
+import 'package:typed_sql_testing/typed_sql_testing.dart';
 
 /// Test cases with a single value in each column.
 final _cases = [

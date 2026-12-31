@@ -16,8 +16,9 @@ import 'dart:async';
 
 import 'package:test/test.dart' show test;
 import 'package:typed_sql/typed_sql.dart';
+import 'package:typed_sql_sqlite/typed_sql_sqlite.dart';
 
-import '../../testrunner.dart';
+import 'package:typed_sql_testing/typed_sql_testing.dart';
 
 part 'bookstore_test.g.dart';
 
@@ -87,10 +88,7 @@ void main() {
     final file = 'file:inmemory?mode=memory&cache=shared';
     // #region setup
     // Connect to database
-    final db = Database<Bookstore>(
-      DatabaseAdapter.sqlite3(Uri.parse(file)),
-      SqlDialect.sqlite(),
-    );
+    final db = Database<Bookstore>(sqliteBackend(Uri.parse(file)));
 
     // Create tables
     await db.createTables();

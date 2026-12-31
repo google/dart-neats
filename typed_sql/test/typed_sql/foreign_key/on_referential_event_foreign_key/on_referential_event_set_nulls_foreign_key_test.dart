@@ -16,7 +16,7 @@ import 'dart:async';
 
 import 'package:typed_sql/typed_sql.dart';
 
-import '../../testrunner.dart';
+import 'package:typed_sql_testing/typed_sql_testing.dart';
 
 part 'on_referential_event_set_nulls_foreign_key_test.g.dart';
 

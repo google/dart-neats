@@ -23,6 +23,7 @@
 library;
 
 export 'src/adapter/adapter.dart' show DatabaseAdapter, RowReader;
+export 'src/backend.dart' show Backend;
 export 'src/dialect/dialect.dart' show SqlDialect;
 export 'src/exceptions.dart' hide throwTransactionAbortedException;
 export 'src/typed_sql.dart'
@@ -58,11 +59,9 @@ export 'src/typed_sql.dart'
         ExpressionNumSubtract,
         ExpressionResolver,
         ExpressionStringContains,
-        ExpressionStringEndsWith,
         ExpressionStringIsEmpty,
         ExpressionStringLength,
         ExpressionStringLike,
-        ExpressionStringStartsWith,
         ExpressionStringToLowerCase,
         ExpressionStringToUpperCase,
         FieldExpression,

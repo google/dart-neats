@@ -14,13 +14,14 @@
 
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
+import 'package:typed_sql_sqlite/typed_sql_sqlite.dart';
 
 // ignore: avoid_relative_lib_imports
 import '../lib/model.dart';
 
 void main() {
   test('bin/schema.dart', () {
-    check(createBankVaultTables(SqlDialect.sqlite())).equalsIgnoringWhitespace(
+    check(createBankVaultTables(sqliteSqlDialect())).equalsIgnoringWhitespace(
       '''
 CREATE TABLE "accounts" (
   "accountId" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,

@@ -15,10 +15,12 @@
 // ignore_for_file: avoid_relative_lib_imports
 
 // #region print-schema
+import 'package:typed_sql_sqlite/typed_sql_sqlite.dart';
+
 import '../lib/model.dart';
 
 void main() {
-  final ddl = createBankVaultTables(SqlDialect.sqlite());
+  final ddl = createBankVaultTables(sqliteSqlDialect());
   print(ddl);
 }
 

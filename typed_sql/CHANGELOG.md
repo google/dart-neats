@@ -1,3 +1,20 @@
+## 0.2.0-wip
+ * **Breaking**: the SQLite, PostgreSQL and MySQL/MariaDB backends moved to
+   `package:typed_sql_sqlite`, `package:typed_sql_postgres` and
+   `package:typed_sql_mysql`. `package:typed_sql` no longer depends on the
+   database drivers.
+ * **Breaking**: `Database` is created from a `Backend`:
+   `Database<T>(sqliteBackend(uri))`. The previous `Database(adapter, dialect)`
+   is available as `Database.custom`.
+ * **Breaking**: removed `DatabaseAdapter.sqlite3`, `.postgres`,
+   `.sqlite3TestDatabase`, `.postgresTestDatabase` and `SqlDialect.sqlite`,
+   `.postgres`, use the backend packages instead.
+ * Added `package:typed_sql/extension.dart` for plugins (function table,
+   `CodecColumnType`) and `package:typed_sql/backend.dart` for backends.
+ * A `CustomDataType` class may declare `static const sqlType =
+   CodecColumnType(...)` to control its SQL type, encoding and decoding.
+ * The SELECT renderer is shared between dialects.
+
 ## 0.1.14
  * Support `upsertValue` as a shortcut to `insertValue` + `onConflict` + `update`.
  * Support `upsert` as a shortcut to `insert` + `onConflict` + `update`.

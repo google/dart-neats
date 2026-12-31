@@ -1,12 +1,15 @@
-`package:typed_sql` ships with support for connecting to SQLite3 and PostgreSQL.
-A database connection consists of two parts:
+`package:typed_sql` talks to a database through a `Backend`, which consists of
+two parts:
  * An [SqlDialect], which knows how to render SQL queries, and,
  * A [DatabaseAdapter], which manages connections to the database.
 
-For convenience, the [DatabaseAdapter] provides constructors for connecting
-test database. When using one of these constructors a temporary database will
-be created, and when [DatabaseAdapter.close] called on the [DatabaseAdapter] the
-temporary database will be deleted.
+Backends are provided by separate packages: `package:typed_sql_sqlite`,
+`package:typed_sql_postgres` and `package:typed_sql_mysql`.
+
+For convenience, each of them provides a `...TestBackend()` function for
+creating a test database. When using one of these a temporary database will be
+created, and when `close()` is called on the backend the temporary database
+will be deleted.
 
 ## Testing with SQLite3
 The following example shows how to create an in-memory database for testing
@@ -15,16 +18,17 @@ with SQLite3:
 ```dart sqlite_test.dart#testing
 import 'package:test/test.dart' show addTearDown, test;
 import 'package:typed_sql/typed_sql.dart';
+import 'package:typed_sql_sqlite/typed_sql_sqlite.dart';
 
 import 'model.dart';
 
 void main() {
   test('test with sqlite database', () async {
-    final adapter = DatabaseAdapter.sqlite3TestDatabase();
-    // Always remember to close the adapter. This will delete the test database!
-    addTearDown(adapter.close);
+    final backend = sqliteTestBackend();
+    // Always remember to close the backend. This will delete the test database!
+    addTearDown(backend.close);
 
-    final db = Database<BankVault>(adapter, SqlDialect.sqlite());
+    final db = Database<BankVault>(backend);
 
     // Create tables in the empty test database
     await db.createTables();
@@ -42,10 +46,9 @@ void main() {
 [sd-1]: https://pub.dev/packages/sqlite3
 [sd-2]: https://pub.dev/packages/sqlite3#manually-providing-sqlite3-libraries
 
-You can also create an in-memory database using the [DatabaseAdapter.sqlite3]
-constructor, but beware that the `:memory:` URI does not work well, because
+You can also create an in-memory database using `sqliteBackend`, but beware that the `:memory:` URI does not work well, because
 `package:typed_sql` may need to create multiple concurrent connections.
-See [DatabaseAdapter.sqlite3] for details.
+See `sqliteAdapter` in `package:typed_sql_sqlite` for details.
 
 
 ## Testing with PostgreSQL
@@ -55,16 +58,17 @@ with PostgreSQL:
 ```dart postgres_test.dart#testing
 import 'package:test/test.dart' show addTearDown, test;
 import 'package:typed_sql/typed_sql.dart';
+import 'package:typed_sql_postgres/typed_sql_postgres.dart';
 
 import 'model.dart';
 
 void main() {
   test('test with postgres database', () async {
-    final adapter = DatabaseAdapter.postgresTestDatabase();
-    // Always remember to close the adapter. This will delete the test database!
-    addTearDown(adapter.close);
+    final backend = postgresTestBackend();
+    // Always remember to close the backend. This will delete the test database!
+    addTearDown(backend.close);
 
-    final db = Database<BankVault>(adapter, SqlDialect.postgres());
+    final db = Database<BankVault>(backend);
 
     // Create tables in the empty test database
     await db.createTables();
@@ -74,11 +78,11 @@ void main() {
 }
 ```
 
-The [DatabaseAdapter.postgresTestDatabase] will connect to a postgres database,
+The `postgresTestBackend` will connect to a postgres database,
 create a new database, return a [DatabaseAdapter] connected to the new database,
 and delete the database when `close()` is called on the [DatabaseAdapter].
 
-For this to work [DatabaseAdapter.postgresTestDatabase] constructor **must**
+For this to work `postgresTestBackend` **must**
 connect a postgres database as _administrator_, you can specify connection
 parameters directly, but if you don't it assumes a database is accessible using:
  * `$PGHOST`, defaults to `'127.0.0.1'`,
@@ -198,6 +202,4 @@ check(account).isNotNull().balance.isLessOrEqual(0);
 <!-- GENERATED DOCUMENTATION LINKS -->
 [DatabaseAdapter]: ../typed_sql/DatabaseAdapter-class.html
 [DatabaseAdapter.close]: ../typed_sql/DatabaseAdapter/close.html
-[DatabaseAdapter.postgresTestDatabase]: ../typed_sql/DatabaseAdapter/DatabaseAdapter.postgresTestDatabase.html
-[DatabaseAdapter.sqlite3]: ../typed_sql/DatabaseAdapter/DatabaseAdapter.sqlite3.html
 [SqlDialect]: ../typed_sql/SqlDialect-class.html

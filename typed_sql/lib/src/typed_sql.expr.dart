@@ -40,6 +40,33 @@ sealed class ColumnType<T extends Object?> extends FieldType<T> {
   static const ColumnType<JsonValue> jsonValue = _JsonValueExprType._();
 }
 
+/// PROTOTYPE (stage 2): per-backend codec for an open-ended SQL type.
+final class SqlTypeCodec<T extends Object> {
+  /// SQL type name by dialect id (`sqlite`, `postgres`, `mysql`).
+  final Map<String, String> sqlTypes;
+  final T Function(Object raw) decode;
+  final Object Function(T value) encode;
+  const SqlTypeCodec({
+    required this.sqlTypes,
+    required this.decode,
+    required this.encode,
+  });
+}
+
+/// PROTOTYPE (stage 2): column type whose semantics come from a codec.
+final class CodecColumnType<T extends Object> extends ColumnType<T> {
+  final SqlTypeCodec<T> codec;
+  const CodecColumnType(this.codec) : super._();
+
+  Object? encodeOrNull(Object? v) => v == null ? null : codec.encode(v as T);
+
+  @override
+  T? _read(RowReader r) {
+    final raw = r.readRaw();
+    return raw == null ? null : codec.decode(raw);
+  }
+}
+
 final class _BlobExprType extends ColumnType<Uint8List> {
   const _BlobExprType._() : super._();
 
@@ -789,20 +816,6 @@ final class ExpressionStringLength extends SingleValueExpr<int>
   ExpressionStringLength(this.value) : super._();
 }
 
-final class ExpressionStringStartsWith extends SingleValueExpr<bool>
-    with _ExprBoolean {
-  final Expr<String> value;
-  final Expr<String> prefix;
-  ExpressionStringStartsWith(this.value, this.prefix) : super._();
-}
-
-final class ExpressionStringEndsWith extends SingleValueExpr<bool>
-    with _ExprBoolean {
-  final Expr<String> value;
-  final Expr<String> suffix;
-  ExpressionStringEndsWith(this.value, this.suffix) : super._();
-}
-
 final class ExpressionStringLike extends SingleValueExpr<bool>
     with _ExprBoolean {
   final Expr<String> value;
@@ -933,4 +946,36 @@ final class ExpressionJsonExtract extends SingleValueExpr<String?> {
 
   @override
   _ExprType<String?> get _type => ColumnType.text;
+}
+
+/* ---------------- PROTOTYPE (stage 3): extension point ------------------- */
+
+/// Identity of an SQL function / operator that backends render.
+///
+/// Compared by identity: two packages that use the same [name] do not collide.
+final class SqlFunction {
+  final String name;
+  const SqlFunction(this.name);
+  @override
+  String toString() => 'SqlFunction($name)';
+}
+
+/// Functions implemented by the core library.
+abstract final class CoreFunctions {
+  static const startsWith = SqlFunction('core.string.startsWith');
+  static const endsWith = SqlFunction('core.string.endsWith');
+
+  static const all = [startsWith, endsWith];
+}
+
+/// Call of an [SqlFunction], rendered through the backend's function table.
+final class CallExpression<T extends Object?> extends SingleValueExpr<T> {
+  final SqlFunction function;
+  final List<Expr> args;
+  final ColumnType<T> type;
+
+  CallExpression(this.function, this.args, this.type) : super._();
+
+  @override
+  _ExprType<T> get _type => type;
 }

@@ -85,10 +85,7 @@ insert/update/delete rows as follows:
 
 ```dart bookstore_test.dart#setup
 // Connect to database
-final db = Database<Bookstore>(
-  DatabaseAdapter.sqlite3(Uri.parse(file)),
-  SqlDialect.sqlite(),
-);
+final db = Database<Bookstore>(sqliteBackend(Uri.parse(file)));
 
 // Create tables
 await db.createTables();

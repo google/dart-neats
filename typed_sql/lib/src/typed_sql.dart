@@ -22,6 +22,7 @@ import 'package:collection/collection.dart';
 import 'package:meta/meta_meta.dart';
 
 import 'adapter/adapter.dart';
+import 'backend.dart';
 import 'dialect/dialect.dart'
     show PipelinedSqlTask, ScriptSqlTask, SingleSqlTask, SqlDialect, SqlTask;
 import 'types/custom_data_type.dart' show CustomDataType;
@@ -400,6 +401,23 @@ final class $ForGeneratedCode {
     T? value,
     CustomExprType<S, T> type,
   ) => LiteralExpression<T?>._(value, type);
+
+  static T? readColumn<T>(RowReader r, ColumnType<T> type) => type._read(r);
+
+  static Expr<T?> codecValue<T extends Object>(
+    T? value,
+    CodecColumnType<T> type,
+  ) => ValueExpression<T?>._(value, type);
+
+  static Expr<T?> codecLiteral<T extends Object>(
+    T? value,
+    CodecColumnType<T> type,
+  ) => LiteralExpression<T?>._(value, type);
+
+  static Expr<S> castTo<S extends Object>(
+    Expr value,
+    CodecColumnType<S> type,
+  ) => CastExpression._(value, type);
 
   static const ColumnType<Uint8List> blob = ColumnType.blob;
   static const ColumnType<bool> boolean = ColumnType.boolean;

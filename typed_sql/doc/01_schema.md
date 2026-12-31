@@ -220,15 +220,16 @@ library.
 
 ## Using the database
 When we've defined a schema and generated code we can start using the database.
-We must first create a [Database] instance using a [DatabaseAdapter] and
-[SqlDialect] as follows:
+We must first create a [Database] instance using a `Backend` as follows:
 
 ```dart
-final db = Database<Bookstore>(adapter, dialect);
+final db = Database<Bookstore>(backend);
 ```
 
-How you obtain a [DatabaseAdapter] and which [SqlDialect] to use depends on
-your database, as well as how you are connecting.
+A `Backend` pairs a [DatabaseAdapter] with an [SqlDialect], and is created by
+the package for your database: `sqliteBackend` from `package:typed_sql_sqlite`,
+`postgresBackend` from `package:typed_sql_postgres` or `mysqlBackend` from
+`package:typed_sql_mysql`.
 
 Once you have `Database<Bookstore>` instance you can create empty tables for
 your schema as follows:
@@ -243,7 +244,7 @@ which outputs the [DDL] for creating the tables.
 
 ```dart schema_references_test.dart#get-ddl
 // Get the database schema
-final ddl = createBookstoreTables(SqlDialect.postgres());
+final ddl = createBookstoreTables(postgresSqlDialect());
 ```
 
 This can then be used with external migration management tools to managing

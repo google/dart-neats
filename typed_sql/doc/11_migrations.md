@@ -52,10 +52,12 @@ Thus, using the generated `createBankVaultTables` we can create a
 If we target SQLite3, we can create `bin/schema.dart` as follows:
 
 ```dart migration/bin/schema.dart#print-schema
+import 'package:typed_sql_sqlite/typed_sql_sqlite.dart';
+
 import '../lib/model.dart';
 
 void main() {
-  final ddl = createBankVaultTables(SqlDialect.sqlite());
+  final ddl = createBankVaultTables(sqliteSqlDialect());
   print(ddl);
 }
 ```

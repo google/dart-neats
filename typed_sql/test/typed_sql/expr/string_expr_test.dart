@@ -14,7 +14,7 @@
 
 import 'package:typed_sql/typed_sql.dart';
 
-import '../testrunner.dart';
+import 'package:typed_sql_testing/typed_sql_testing.dart';
 
 // TODO: Consider tests with special characters!
 // TODO: Consider tests with *, ? and _ which will cause issue for sqlite

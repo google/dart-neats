@@ -887,12 +887,18 @@ extension ExpressionString on Expr<String> {
   /// > Behavior may differ slightly between databases when using special
   /// > characters or unicode.
   /// {@endtemplate}
-  Expr<bool> startsWith(Expr<String> value) =>
-      ExpressionStringStartsWith(this, value);
+  Expr<bool> startsWith(Expr<String> value) => CallExpression(
+    CoreFunctions.startsWith,
+    [this, value],
+    ColumnType.boolean,
+  );
 
   /// {@macro startsWith}
-  Expr<bool> startsWithValue(String value) =>
-      ExpressionStringStartsWith(this, toExpr(value));
+  Expr<bool> startsWithValue(String value) => CallExpression(
+    CoreFunctions.startsWith,
+    [this, toExpr(value)],
+    ColumnType.boolean,
+  );
 
   /// {@template endsWith}
   /// Check if the string ends with [value].
@@ -904,11 +910,14 @@ extension ExpressionString on Expr<String> {
   /// > characters or unicode.
   /// {@endtemplate}
   Expr<bool> endsWith(Expr<String> value) =>
-      ExpressionStringEndsWith(this, value);
+      CallExpression(CoreFunctions.endsWith, [this, value], ColumnType.boolean);
 
   /// {@macro endsWith}
-  Expr<bool> endsWithValue(String value) =>
-      ExpressionStringEndsWith(this, toExpr(value));
+  Expr<bool> endsWithValue(String value) => CallExpression(
+    CoreFunctions.endsWith,
+    [this, toExpr(value)],
+    ColumnType.boolean,
+  );
 
   /// Matches pattern where `%` is one or more characters, and
   /// `_` is one character.

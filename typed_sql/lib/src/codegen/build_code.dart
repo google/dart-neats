@@ -57,7 +57,7 @@ Iterable<Spec> _buildCustomTypeExtensions(ParsedLibrary library) sync* {
       .map(
         (field) => (
           typeName: field.typeName,
-          backingTypeExpr: backingExprType(field.backingType),
+          backingTypeExpr: backingExprFor(field),
         ),
       )
       .toSet()
@@ -333,18 +333,21 @@ Iterable<Spec> buildTable(ParsedTable table, ParsedSchema schema) sync* {
       .toList();
 
   String readFromRowReader(String rowReader, ParsedField field) {
-    var readBackingType = switch (field.backingType) {
-      'String' => '$rowReader.readString()',
-      'int' => '$rowReader.readInt()',
-      'double' => '$rowReader.readDouble()',
-      'bool' => '$rowReader.readBool()',
-      'DateTime' => '$rowReader.readDateTime()',
-      'Uint8List' => '$rowReader.readUint8List()',
-      'JsonValue' => '$rowReader.readJsonValue()',
-      _ => throw UnsupportedError(
-        'Unsupported type "${field.typeName}"',
-      ),
-    };
+    final codecExpr = field.codecExpr;
+    var readBackingType = codecExpr != null
+        ? '\$ForGeneratedCode.readColumn($rowReader, $codecExpr)'
+        : switch (field.backingType) {
+            'String' => '$rowReader.readString()',
+            'int' => '$rowReader.readInt()',
+            'double' => '$rowReader.readDouble()',
+            'bool' => '$rowReader.readBool()',
+            'DateTime' => '$rowReader.readDateTime()',
+            'Uint8List' => '$rowReader.readUint8List()',
+            'JsonValue' => '$rowReader.readJsonValue()',
+            _ => throw UnsupportedError(
+              'Unsupported type "${field.typeName}"',
+            ),
+          };
     if (!field.isCustomType) {
       return readBackingType;
     }
@@ -401,7 +404,7 @@ Iterable<Spec> buildTable(ParsedTable table, ParsedSchema schema) sync* {
               columnInfo: [
                 ${rowClass.fields.map((f) => '''
                   \$ForGeneratedCode.columnDefinition(
-                    type: ${backingExprType(f.backingType)},
+                    type: ${backingExprFor(f)},
                     isNotNull: ${!f.isNullable},
                     defaultValue: ${renderExpression(f.defaultValue?.expression ?? literal(null))},
                     autoIncrement: ${f.autoIncrement},
@@ -1868,6 +1871,10 @@ extension on List<ParsedField> {
       where((f) => f.hasDefault && f.isNullable).toList();
 }
 
+/// Column type expression of [field]: its codec, or the built-in type.
+String backingExprFor(ParsedField field) =>
+    field.codecExpr ?? backingExprType(field.backingType);
+
 String backingExprType(String backingType) {
   return switch (backingType) {
     'String' => '\$ForGeneratedCode.text',
@@ -1884,7 +1891,7 @@ String backingExprType(String backingType) {
 }
 
 String fieldType(ParsedField field) {
-  var backingTypeName = backingExprType(field.backingType);
+  var backingTypeName = backingExprFor(field);
   if (!field.isCustomType) {
     return backingTypeName;
   }

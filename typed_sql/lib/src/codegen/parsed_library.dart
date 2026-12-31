@@ -200,6 +200,10 @@ final class ParsedField {
   final String typeName;
   final bool isNullable;
   final String backingType;
+
+  /// Dart expression for a `CodecColumnType` declared by the custom type as
+  /// `static const sqlType`, overriding the built-in [backingType] column type.
+  final String? codecExpr;
   final ParsedDefaultValue? defaultValue;
   final bool autoIncrement;
   final List<ParsedSqlOverride> overrides;
@@ -210,6 +214,7 @@ final class ParsedField {
     required this.typeName,
     required this.isNullable,
     required this.backingType,
+    this.codecExpr,
     required this.defaultValue,
     required this.autoIncrement,
     required this.overrides,
