@@ -120,7 +120,7 @@ import 'dart:typed_data';
 
 import 'package:typed_sql/typed_sql.dart';
 
-import '../../testrunner.dart';
+import 'package:typed_sql_testing/typed_sql_testing.dart';
 
 part 'custom_{{name}}_test.g.dart';
 

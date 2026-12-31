@@ -8,10 +8,12 @@ on:
     paths:
       - '.github/workflows/pkg-typed_sql.yml'
       - 'typed_sql/**'
+      - 'typed_sql_*/**'
   pull_request:
     paths:
       - '.github/workflows/pkg-typed_sql.yml'
       - 'typed_sql/**'
+      - 'typed_sql_*/**'
   schedule:
     - cron: "0 0 * * 0"
 

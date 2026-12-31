@@ -1,0 +1,25 @@
+name: typed_sql_mysql
+version: 0.1.0
+description: >-
+  MySQL and MariaDB backend for package:typed_sql.
+homepage: https://github.com/google/dart-neats/tree/master/typed_sql_mysql
+repository: https://github.com/google/dart-neats.git
+issue_tracker: https://github.com/google/dart-neats/labels/pkg:typed_sql_mysql
+publish_to: none # first release is pending, see typed_sql/plan.md
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  collection: ^1.19.0
+  mysql1: ^0.20.0
+  typed_sql: ^0.2.0-wip
+
+dev_dependencies:
+  build_runner: ^2.1.9
+  checks: ^0.3.0
+  dart_flutter_team_lints: ^3.3.0
+  test: ^1.21.0
+  typed_sql_testing: ^0.1.0
+
+resolution: workspace

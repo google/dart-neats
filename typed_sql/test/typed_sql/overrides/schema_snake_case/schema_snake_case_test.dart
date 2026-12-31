@@ -15,7 +15,7 @@
 import 'package:meta/meta.dart';
 import 'package:typed_sql/typed_sql.dart';
 
-import '../../testrunner.dart';
+import 'package:typed_sql_testing/typed_sql_testing.dart';
 
 part 'schema_snake_case_test.g.dart';
 

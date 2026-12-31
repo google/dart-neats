@@ -1,0 +1,27 @@
+name: typed_sql_testing
+version: 0.1.0
+description: >-
+  Shared test runner for package:typed_sql and its backends: runs the same
+  tests against SQLite, PostgreSQL and MariaDB.
+homepage: https://github.com/google/dart-neats/tree/master/typed_sql_testing
+repository: https://github.com/google/dart-neats.git
+issue_tracker: https://github.com/google/dart-neats/labels/pkg:typed_sql_testing
+publish_to: none # internal test infrastructure
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  checks: ^0.3.0
+  collection: ^1.19.0
+  meta: ^1.15.0
+  test: ^1.21.0
+  typed_sql: ^0.2.0-wip
+  typed_sql_mysql: ^0.1.0
+  typed_sql_postgres: ^0.1.0
+  typed_sql_sqlite: ^0.1.0
+
+dev_dependencies:
+  dart_flutter_team_lints: ^3.3.0
+
+resolution: workspace

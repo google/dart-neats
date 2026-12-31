@@ -13,8 +13,9 @@
 // limitations under the License.
 
 import 'package:typed_sql/typed_sql.dart';
+import 'package:typed_sql_postgres/typed_sql_postgres.dart';
 
-import '../../../testrunner.dart';
+import 'package:typed_sql_testing/typed_sql_testing.dart';
 
 part 'schema_default_value_test.g.dart';
 
@@ -66,7 +67,7 @@ void main() {
     await db.createTables();
 
     // Get the database schema
-    final ddl = createBookstoreTables(SqlDialect.postgres());
+    final ddl = createBookstoreTables(postgresSqlDialect());
     check(ddl).isNotEmpty();
   });
 

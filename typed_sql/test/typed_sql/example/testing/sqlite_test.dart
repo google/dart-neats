@@ -15,16 +15,17 @@
 // #region testing
 import 'package:test/test.dart' show addTearDown, test;
 import 'package:typed_sql/typed_sql.dart';
+import 'package:typed_sql_sqlite/typed_sql_sqlite.dart';
 
 import 'model.dart';
 
 void main() {
   test('test with sqlite database', () async {
-    final adapter = DatabaseAdapter.sqlite3TestDatabase();
-    // Always remember to close the adapter. This will delete the test database!
-    addTearDown(adapter.close);
+    final backend = sqliteTestBackend();
+    // Always remember to close the backend. This will delete the test database!
+    addTearDown(backend.close);
 
-    final db = Database<BankVault>(adapter, SqlDialect.sqlite());
+    final db = Database<BankVault>(backend);
 
     // Create tables in the empty test database
     await db.createTables();

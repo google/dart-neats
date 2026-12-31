@@ -15,15 +15,16 @@
 import 'package:checks/checks.dart';
 import 'package:test/test.dart' show addTearDown, test;
 import 'package:typed_sql/typed_sql.dart';
+import 'package:typed_sql_sqlite/typed_sql_sqlite.dart';
 
 import 'model.dart';
 
 void main() {
   test('assertions with check()', () async {
-    final adapter = DatabaseAdapter.sqlite3TestDatabase();
-    addTearDown(adapter.close);
+    final backend = sqliteTestBackend();
+    addTearDown(backend.close);
 
-    final db = Database<BankVault>(adapter, SqlDialect.sqlite());
+    final db = Database<BankVault>(backend);
 
     await db.createTables();
 

@@ -14,8 +14,6 @@
 
 import '../sql_task.dart';
 import '../typed_sql.dart';
-import 'postgres_dialect.dart';
-import 'sqlite_dialect.dart';
 
 export '../sql_task.dart';
 export '../typed_sql.dart'
@@ -23,10 +21,13 @@ export '../typed_sql.dart'
         AvgExpression,
         BinaryOperationExpression,
         BulkValuesSource,
+        CallExpression,
         CastExpression,
+        CodecColumnType,
         ColumnType,
         CompositeQueryClause,
         ConflictClause,
+        CoreFunctions,
         CountAllExpression,
         CreateTableStatement,
         CurrentTimestampExpression,
@@ -67,11 +68,9 @@ export '../typed_sql.dart'
         ExpressionNumSubtract,
         ExpressionResolver,
         ExpressionStringContains,
-        ExpressionStringEndsWith,
         ExpressionStringIsEmpty,
         ExpressionStringLength,
         ExpressionStringLike,
-        ExpressionStringStartsWith,
         ExpressionStringToLowerCase,
         ExpressionStringToUpperCase,
         FieldExpression,
@@ -96,6 +95,7 @@ export '../typed_sql.dart'
         SelectClause,
         SelectFromClause,
         SelectStatement,
+        SqlFunction,
         SqlStatement,
         SubQueryExpression,
         SumExpression,
@@ -109,6 +109,7 @@ export '../typed_sql.dart'
         WhereClause;
 export '../types/custom_data_type.dart' show CustomDataType;
 export '../types/json_value.dart' show JsonValue;
+export 'function_table.dart';
 
 /// Interface for implementation of custom SQL dialects for `package:typed_sql`.
 ///
@@ -117,11 +118,10 @@ export '../types/json_value.dart' show JsonValue;
 /// > is possible outside `package:typed_sql`, newer versions of this package
 /// > may add new methods (remove existing) without a major version bump!
 abstract base class SqlDialect {
-  /// [SqlDialect] for talking to an SQLite3 database.
-  static SqlDialect sqlite() => sqliteDialect();
-
-  /// [SqlDialect] for talking to a PostgreSQL database.
-  static SqlDialect postgres() => postgresDialect();
+  /// Functions of [required] that this dialect cannot render.
+  List<SqlFunction> missingFunctions([
+    Iterable<SqlFunction> required = CoreFunctions.all,
+  ]);
 
   /// Create an SQL DDL script from [statements] separated by `;`.
   ///

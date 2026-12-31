@@ -14,15 +14,11 @@
 
 import 'dart:async';
 import 'dart:typed_data';
-import 'package:postgres/postgres.dart' show Pool;
 
 import '../exceptions.dart';
 import '../types/json_value.dart' show JsonValue;
 import 'future_adapter.dart';
 import 'logging_adapter.dart';
-import 'postgres_adapter.dart';
-import 'sqlite_adapter.dart';
-import 'testing_adapter.dart';
 import 'wrapclose_adapter.dart';
 
 export '../exceptions.dart';
@@ -52,124 +48,12 @@ abstract base class DatabaseAdapter extends Executor {
   /// [DatabaseConnectionException].
   Future<void> close({bool force = false});
 
-  /// Create an SQLite3 [DatabaseAdapter] from [uri].
-  ///
-  /// The [uri] must be given in [SQLite3 URI format][1], such as
-  /// `file://path/to/database.db`.
-  ///
-  /// {@template sqlite-dependency}
-  /// The [DatabaseAdapter] for SQLite3 relies on [`package:sqlite3`][sd-1],
-  /// this requires the dynamic library to available on the system, or manually
-  /// specified, see [manually providing sqlite3 libraries][sd-2].
-  ///
-  /// [sd-1]: https://pub.dev/packages/sqlite3
-  /// [sd-2]: https://pub.dev/packages/sqlite3#manually-providing-sqlite3-libraries
-  /// {@endtemplate}
-  ///
-  /// > [!WARNING]
-  /// > Do not use `:memory:`, the [DatabaseAdapter] **must** be able to open
-  /// > concurrent connections. For testing consider using
-  /// > [DatabaseAdapter.sqlite3TestDatabase]. If you want an in-memory
-  /// > database, use _shared-cache_ with [URI filename][1], such as:
-  /// > `file:memdb1?mode=memory&cache=shared`.
-  /// >
-  /// > See also SQLite3 documentation on [In-Memory Databases][2].
-  ///
-  /// [1]: https://www.sqlite.org/uri.html
-  /// [2]: https://www.sqlite.org/inmemorydb.html
-  factory DatabaseAdapter.sqlite3(Uri uri) => sqlite3Adapter(uri);
-
-  /// Create a Postgres [DatabaseAdapter] using [pool].
-  ///
-  /// Calling [close] on the returned [DatabaseAdapter] will close [pool].
-  factory DatabaseAdapter.postgres(Pool<void> pool) => postgresAdapter(pool);
-
   /// Wrap [adapter] as [DatabaseAdapter].
   ///
   /// This returns a [DatabaseAdapter] that awaits the future before
   /// calling forwarding the requested operation.
   factory DatabaseAdapter.fromFuture(Future<DatabaseAdapter> adapter) =>
       futureDatabaseAdapter(adapter);
-
-  /// Create an SQLite in-memory database for testing.
-  ///
-  /// This will create an SQLite3 database that runs entirely in-memory and is
-  /// suitable for testing. You can create multiple databases at the same time,
-  /// and they will not interfere with each other.
-  ///
-  /// When [close] is called the memory will be released, and
-  /// any data stored in the database will be gone.
-  ///
-  /// {@macro sqlite-dependency}
-  factory DatabaseAdapter.sqlite3TestDatabase() =>
-      futureDatabaseAdapter(sqlite3TestingDatabaseAdapter());
-
-  /// Create an ephemeral postgres database for testing.
-  ///
-  /// This assumes that a postgres server is running and admin priviledges are
-  /// available when connecting with:
-  ///  * [host], read from `$PGHOST` if `null`, and defaults to `'127.0.0.1'`,
-  ///  * [unixSocket], path of a unix socket to connect to, instead of [host]
-  ///    and [port]. Only one of [host] and [unixSocket] can be given,
-  ///  * [port], read from `$PGPORT` if `null`, and defaults to `5432`,
-  ///  * [database], read from `$PGDATABASE` if `null`, and defaults to
-  ///    `'postgres'`,
-  ///  * [user], read from `$PGUSER` if `null`, and defaults to `'postgres'`,
-  ///  * [password], read from `$PGPASSWORD` if `null`, and defaults to
-  ///    `'postgres'`.
-  ///
-  /// This will connect to postgres, use `CREATE DATABASE "testdb-<uuid>"` to
-  /// create an empty database for testing, and return a [DatabaseAdapter] for
-  /// that database. When [close] is called the test database will be deleted.
-  ///
-  /// You can launch a postgres database for local testing with:
-  /// ```sh
-  /// docker run \
-  ///   -ti --rm \
-  ///   -e POSTGRES_PASSWORD=postgres \
-  ///   -p 127.0.0.1:5432:5432 \
-  ///   postgres:17
-  /// ```
-  ///
-  /// If running tests on Github Actions you can add a postgres service to your
-  /// workflows jobs with:
-  /// ```yaml
-  /// runs-on: ubuntu-latest
-  /// services:
-  ///   postgres:
-  ///     image: postgres:17
-  ///     env:
-  ///       POSTGRES_PASSWORD: postgres
-  ///     options: >-
-  ///       --health-cmd pg_isready
-  ///       --health-interval 10s
-  ///       --health-timeout 5s
-  ///       --health-retries 5
-  ///     ports:
-  ///       - 5432:5432
-  /// steps:
-  ///  - ...
-  /// ```
-  /// See Github Actions documentation on
-  /// [creating PostgreSQL service containers](https://docs.github.com/en/actions/use-cases-and-examples/using-containerized-services/creating-postgresql-service-containers)
-  /// for details.
-  factory DatabaseAdapter.postgresTestDatabase({
-    String? host,
-    String? unixSocket,
-    int? port,
-    String? database,
-    String? user,
-    String? password,
-  }) => futureDatabaseAdapter(
-    postgresTestingDatabaseAdapter(
-      host: host,
-      unixSocket: unixSocket,
-      port: port,
-      database: database,
-      user: user,
-      password: password,
-    ),
-  );
 
   /// Wrap [adapter] such that [close] calls [onClosed] instead of
   /// `adapter.close`.
@@ -396,6 +280,9 @@ abstract base class RowReader {
   ///
   /// Throws [AssertionError], if the type is not [JsonValue].
   JsonValue? readJsonValue();
+
+  /// PROTOTYPE: Read the next column as the driver's raw value.
+  Object? readRaw();
 
   /// Return `true` and consume next column, if next column is `null`.
   bool tryReadNull();

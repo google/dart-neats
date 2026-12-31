@@ -17,7 +17,7 @@
 import 'package:meta/meta.dart' show immutable;
 import 'package:typed_sql/typed_sql.dart';
 
-import '../../testrunner.dart';
+import 'package:typed_sql_testing/typed_sql_testing.dart';
 
 part 'dealership_test.g.dart';
 

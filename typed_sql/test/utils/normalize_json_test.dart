@@ -3,7 +3,7 @@ import 'dart:convert' show json;
 import 'package:test/test.dart';
 import 'package:typed_sql/src/utils/normalize_json.dart';
 
-import '../typed_sql/testrunner.dart';
+import 'package:typed_sql_testing/typed_sql_testing.dart';
 
 final _cases = [
   (

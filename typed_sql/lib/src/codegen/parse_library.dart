@@ -383,6 +383,7 @@ Future<ParsedRowClass> _parseRowClass(
 
     var type = _tryGetColumnType(a.returnType);
     var backingType = type;
+    String? codecExpr;
     if (type != null) {
       backingType = type;
     } else {
@@ -458,6 +459,22 @@ Future<ParsedRowClass> _parseRowClass(
           );
         }
 
+        // A custom type may declare `static const sqlType = CodecColumnType`
+        // to choose its own SQL type (and raw reading) instead of the
+        // built-in column type of its backing type.
+        final sqlTypeField = aReturnTypeElement.getField('sqlType');
+        if (sqlTypeField != null && sqlTypeField.isStatic) {
+          final fieldType = sqlTypeField.type;
+          if (fieldType is! InterfaceType ||
+              fieldType.element.name != 'CodecColumnType') {
+            throw InvalidGenerationSource(
+              '`static sqlType` must be a `CodecColumnType`',
+              element: sqlTypeField,
+            );
+          }
+          codecExpr = '${aReturnTypeElement.name}.sqlType';
+        }
+
         final alias = returnType.alias;
         if (alias != null) {
           if (alias.typeArguments.isNotEmpty) {
@@ -518,6 +535,7 @@ Future<ParsedRowClass> _parseRowClass(
       typeName: type!,
       isNullable: a.returnType.nullabilitySuffix != NullabilitySuffix.none,
       backingType: backingType,
+      codecExpr: codecExpr,
       autoIncrement: autoIncrement,
       defaultValue: await _parseDefaultValue(a, type),
       overrides: await _parseSqlOverrides(a, .field),

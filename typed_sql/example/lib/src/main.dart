@@ -16,10 +16,10 @@ import 'package:typed_sql/typed_sql.dart';
 import 'model.dart';
 
 Future<void> main() async {
-  final dynamic conn = null; // TODO: Get hold of a DatabaseConnectionPool
-  final dynamic dialect = null; // TODO: Get hold of an SqlDialect object
+  final dynamic backend = null; // TODO: Get hold of a Backend, for example
+  // `sqliteBackend(uri)` from `package:typed_sql_sqlite`.
   // ignore: argument_type_not_assignable
-  final db = Database<PrimaryDatabase>(conn, dialect);
+  final db = Database<PrimaryDatabase>(backend);
 
   //await db.migrate();
 

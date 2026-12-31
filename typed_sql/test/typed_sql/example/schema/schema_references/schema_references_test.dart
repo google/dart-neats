@@ -13,8 +13,9 @@
 // limitations under the License.
 
 import 'package:typed_sql/typed_sql.dart';
+import 'package:typed_sql_postgres/typed_sql_postgres.dart';
 
-import '../../../testrunner.dart';
+import 'package:typed_sql_testing/typed_sql_testing.dart';
 
 part 'schema_references_test.g.dart';
 
@@ -86,7 +87,7 @@ void main() {
 
     // #region get-ddl
     // Get the database schema
-    final ddl = createBookstoreTables(SqlDialect.postgres());
+    final ddl = createBookstoreTables(postgresSqlDialect());
     // #endregion
     check(ddl).isNotEmpty();
 

@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import 'package:typed_sql/typed_sql.dart';
-import '../../testrunner.dart';
+import 'package:typed_sql_testing/typed_sql_testing.dart';
 
 part 'json_insert_test.g.dart';
 
